@@ -1,0 +1,381 @@
+const User = require("../models/User");
+const Venue = require("../models/Venue");
+const VenueCategory = require("../models/VenueCategory");
+const Booking = require("../models/Booking");
+
+// ==================== DASHBOARD STATS ====================
+const getDashboardStats = async (req, res) => {
+  try {
+    // Count all non-admin, non-vendor users as "users" (backwards compatible with old data)
+    const [totalUsers, totalVendors, totalVenues, totalBookings, pendingVerifications, activeVenues] = await Promise.all([
+      User.countDocuments({ role: { $nin: ["admin", "vendor"] } }),
+      User.countDocuments({ role: "vendor" }),
+      Venue.countDocuments(),
+      Booking.countDocuments(),
+      User.countDocuments({ role: "vendor", "vendorInfo.verificationStatus": "pending" }),
+      Venue.countDocuments({ isActive: true, isApproved: true })
+    ]);
+
+    // Revenue calculation
+    const bookings = await Booking.find({ status: { $in: ["confirmed", "completed"] } });
+    const totalRevenue = bookings.reduce((sum, b) => sum + (b.totalAmount || 0), 0);
+
+    // Recent bookings
+    const recentBookings = await Booking.find()
+      .populate("venue", "name")
+      .populate("user", "name")
+      .sort({ createdAt: -1 })
+      .limit(5);
+
+    res.json({
+      totalUsers,
+      totalVendors,
+      totalVenues,
+      totalBookings,
+      pendingVerifications,
+      activeVenues,
+      totalRevenue,
+      recentBookings
+    });
+  } catch (error) {
+    console.error("Dashboard stats error:", error);
+    res.status(500).json({ message: "Error fetching dashboard stats" });
+  }
+};
+
+// ==================== USER MANAGEMENT ====================
+const getAllUsers = async (req, res) => {
+  try {
+    // Fetch all users except admins and vendors (backwards compatible with old data)
+    const users = await User.find({ 
+      role: { $nin: ["admin", "vendor"] }
+    })
+      .select("-password")
+      .sort({ createdAt: -1 });
+    
+    console.log(`Found ${users.length} users in database`);
+    res.json(users);
+  } catch (error) {
+    console.error("Error fetching users:", error);
+    res.status(500).json({ message: "Error fetching users" });
+  }
+};
+
+const toggleBlockUser = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const user = await User.findById(userId);
+    
+    if (!user) return res.status(404).json({ message: "User not found" });
+    
+    user.isBlocked = !user.isBlocked;
+    await user.save();
+    
+    res.json({ 
+      message: `User ${user.isBlocked ? "blocked" : "unblocked"} successfully`,
+      user: { id: user._id, isBlocked: user.isBlocked }
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Error updating user" });
+  }
+};
+
+const deleteUser = async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const user = await User.findByIdAndDelete(userId);
+    
+    if (!user) return res.status(404).json({ message: "User not found" });
+    
+    res.json({ message: "User deleted successfully" });
+  } catch (error) {
+    res.status(500).json({ message: "Error deleting user" });
+  }
+};
+
+// VENDOR MANAGEMENT
+const getAllVendors = async (req, res) => {
+  try {
+    const vendors = await User.find({ role: "vendor" })
+      .select("-password")
+      .sort({ createdAt: -1 });
+    res.json(vendors);
+  } catch (error) {
+    res.status(500).json({ message: "Error fetching vendors" });
+  }
+};
+
+const getPendingVendors = async (req, res) => {
+  try {
+    const vendors = await User.find({ 
+      role: "vendor",
+      "vendorInfo.verificationStatus": "pending"
+    }).select("-password").sort({ createdAt: -1 });
+    res.json(vendors);
+  } catch (error) {
+    res.status(500).json({ message: "Error fetching pending vendors" });
+  }
+};
+
+const updateVendorStatus = async (req, res) => {
+  try {
+    const { vendorId } = req.params;
+    const { status, note } = req.body;
+    
+    if (!["approved", "rejected", "suspended"].includes(status)) {
+      return res.status(400).json({ message: "Invalid status" });
+    }
+    
+    const vendor = await User.findById(vendorId);
+    if (!vendor || vendor.role !== "vendor") {
+      return res.status(404).json({ message: "Vendor not found" });
+    }
+    
+    vendor.vendorInfo.verificationStatus = status;
+    vendor.vendorInfo.verificationNote = note || "";
+    if (status === "approved") vendor.vendorInfo.verifiedAt = new Date();
+    
+    await vendor.save();
+    
+    res.json({ 
+      message: `Vendor ${status} successfully`,
+      vendor: { id: vendor._id, name: vendor.name, verificationStatus: vendor.vendorInfo.verificationStatus }
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Error updating vendor status" });
+  }
+};
+
+// ==================== CATEGORY MANAGEMENT ====================
+const getAllCategories = async (req, res) => {
+  try {
+    const categories = await VenueCategory.find().sort({ name: 1 });
+    res.json(categories);
+  } catch (error) {
+    res.status(500).json({ message: "Error fetching categories" });
+  }
+};
+
+const createCategory = async (req, res) => {
+  try {
+    const { name, description, icon } = req.body;
+    
+    if (!name) return res.status(400).json({ message: "Category name is required" });
+    
+    const exists = await VenueCategory.findOne({ name });
+    if (exists) return res.status(400).json({ message: "Category already exists" });
+    
+    const category = await VenueCategory.create({ name, description, icon });
+    res.status(201).json({ message: "Category created", category });
+  } catch (error) {
+    res.status(500).json({ message: "Error creating category" });
+  }
+};
+
+const updateCategory = async (req, res) => {
+  try {
+    const { categoryId } = req.params;
+    const { name, description, icon, isActive } = req.body;
+    
+    const category = await VenueCategory.findByIdAndUpdate(
+      categoryId,
+      { name, description, icon, isActive },
+      { new: true }
+    );
+    
+    if (!category) return res.status(404).json({ message: "Category not found" });
+    
+    res.json({ message: "Category updated", category });
+  } catch (error) {
+    res.status(500).json({ message: "Error updating category" });
+  }
+};
+
+const deleteCategory = async (req, res) => {
+  try {
+    const { categoryId } = req.params;
+    
+    const venuesCount = await Venue.countDocuments({ category: categoryId });
+    if (venuesCount > 0) {
+      return res.status(400).json({ message: `Cannot delete. ${venuesCount} venues use this category` });
+    }
+    
+    const category = await VenueCategory.findByIdAndDelete(categoryId);
+    if (!category) return res.status(404).json({ message: "Category not found" });
+    
+    res.json({ message: "Category deleted successfully" });
+  } catch (error) {
+    res.status(500).json({ message: "Error deleting category" });
+  }
+};
+
+// ==================== VENUE MANAGEMENT ====================
+const getAllVenues = async (req, res) => {
+  try {
+    const venues = await Venue.find()
+      .populate("category", "name")
+      .populate("vendor", "name email")
+      .sort({ createdAt: -1 });
+    res.json(venues);
+  } catch (error) {
+    res.status(500).json({ message: "Error fetching venues" });
+  }
+};
+
+const getVenueDetails = async (req, res) => {
+  try {
+    const { venueId } = req.params;
+    const venue = await Venue.findById(venueId)
+      .populate("category", "name")
+      .populate("vendor", "name email phone");
+    
+    if (!venue) return res.status(404).json({ message: "Venue not found" });
+    
+    res.json(venue);
+  } catch (error) {
+    res.status(500).json({ message: "Error fetching venue" });
+  }
+};
+
+const updateVenueApproval = async (req, res) => {
+  try {
+    const { venueId } = req.params;
+    const { isApproved } = req.body;
+    
+    const venue = await Venue.findByIdAndUpdate(
+      venueId,
+      { isApproved, updatedAt: new Date() },
+      { new: true }
+    );
+    
+    if (!venue) return res.status(404).json({ message: "Venue not found" });
+    
+    res.json({ message: `Venue ${isApproved ? "approved" : "rejected"}`, venue });
+  } catch (error) {
+    res.status(500).json({ message: "Error updating venue" });
+  }
+};
+
+const toggleVenueStatus = async (req, res) => {
+  try {
+    const { venueId } = req.params;
+    const venue = await Venue.findById(venueId);
+    
+    if (!venue) return res.status(404).json({ message: "Venue not found" });
+    
+    venue.isActive = !venue.isActive;
+    venue.updatedAt = new Date();
+    await venue.save();
+    
+    res.json({ message: `Venue ${venue.isActive ? "activated" : "deactivated"}`, venue });
+  } catch (error) {
+    res.status(500).json({ message: "Error updating venue" });
+  }
+};
+
+const deleteVenue = async (req, res) => {
+  try {
+    const { venueId } = req.params;
+    
+    // Check for existing bookings
+    const bookingsCount = await Booking.countDocuments({ venue: venueId });
+    if (bookingsCount > 0) {
+      return res.status(400).json({ message: `Cannot delete. ${bookingsCount} bookings exist for this venue` });
+    }
+    
+    const venue = await Venue.findByIdAndDelete(venueId);
+    if (!venue) return res.status(404).json({ message: "Venue not found" });
+    
+    res.json({ message: "Venue deleted successfully" });
+  } catch (error) {
+    res.status(500).json({ message: "Error deleting venue" });
+  }
+};
+
+// ==================== BOOKING MANAGEMENT ====================
+const getAllBookings = async (req, res) => {
+  try {
+    const bookings = await Booking.find()
+      .populate("venue", "name")
+      .populate("user", "name email")
+      .sort({ createdAt: -1 });
+    res.json(bookings);
+  } catch (error) {
+    res.status(500).json({ message: "Error fetching bookings" });
+  }
+};
+
+const updateBookingStatus = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    const { status } = req.body;
+    
+    if (!["pending", "confirmed", "cancelled", "completed"].includes(status)) {
+      return res.status(400).json({ message: "Invalid status" });
+    }
+    
+    const booking = await Booking.findByIdAndUpdate(
+      bookingId,
+      { status },
+      { new: true }
+    ).populate("venue", "name").populate("user", "name email");
+    
+    if (!booking) return res.status(404).json({ message: "Booking not found" });
+    
+    res.json({ message: `Booking ${status}`, booking });
+  } catch (error) {
+    res.status(500).json({ message: "Error updating booking" });
+  }
+};
+
+// ==================== REPORTS ====================
+const getReports = async (req, res) => {
+  try {
+    // Monthly bookings
+    const monthlyBookings = await Booking.aggregate([
+      {
+        $group: {
+          _id: { $month: "$createdAt" },
+          count: { $sum: 1 },
+          revenue: { $sum: "$totalAmount" }
+        }
+      },
+      { $sort: { _id: 1 } }
+    ]);
+
+    // Bookings by status
+    const bookingsByStatus = await Booking.aggregate([
+      { $group: { _id: "$status", count: { $sum: 1 } } }
+    ]);
+
+    // Top venues
+    const topVenues = await Booking.aggregate([
+      { $group: { _id: "$venue", bookings: { $sum: 1 }, revenue: { $sum: "$totalAmount" } } },
+      { $sort: { bookings: -1 } },
+      { $limit: 5 },
+      { $lookup: { from: "venues", localField: "_id", foreignField: "_id", as: "venue" } },
+      { $unwind: "$venue" },
+      { $project: { name: "$venue.name", bookings: 1, revenue: 1 } }
+    ]);
+
+    // Users by role
+    const usersByRole = await User.aggregate([
+      { $group: { _id: "$role", count: { $sum: 1 } } }
+    ]);
+
+    res.json({ monthlyBookings, bookingsByStatus, topVenues, usersByRole });
+  } catch (error) {
+    console.error("Reports error:", error);
+    res.status(500).json({ message: "Error generating reports" });
+  }
+};
+
+module.exports = {
+  getDashboardStats,
+  getAllUsers, toggleBlockUser, deleteUser,
+  getAllVendors, getPendingVendors, updateVendorStatus,
+  getAllCategories, createCategory, updateCategory, deleteCategory,
+  getAllVenues, getVenueDetails, updateVenueApproval, toggleVenueStatus, deleteVenue,
+  getAllBookings, updateBookingStatus,
+  getReports,
+};
