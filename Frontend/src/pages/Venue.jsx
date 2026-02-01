@@ -1,82 +1,62 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from "framer-motion";
 import { Link, useNavigate } from 'react-router-dom';
-import { Filter, SlidersHorizontal } from 'lucide-react';
+import { SlidersHorizontal } from 'lucide-react';
 
-const soltee = "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=600&h=400&fit=crop";
-
-const venues = [
-  { id: 1, name: "The soltee Kathmandu", image: soltee },
-  { id: 2, name: "Hyaat", image: "https://via.placeholder.com/300" },
-  { id: 3, name: "Marriot", image: "https://via.placeholder.com/300" },
-  { id: 4, name: "Hilton", image: "https://via.placeholder.com/300" },
-  { id: 5, name: "Hotel Timila", image: "https://via.placeholder.com/300" },
-  { id: 6, name: "Green village Resort", image: "https://via.placeholder.com/300" },
-  { id: 7, name: "Land Mark Banquet", image: "https://via.placeholder.com/300" },
-  { id: 8, name: "The Malla Hotel", image: "https://via.placeholder.com/300" },
-  { id: 9, name: "Annapurna Hotel", image: "https://via.placeholder.com/300" },
-  { id: 10, name: "Hotel Mystic Moutain", image: "https://via.placeholder.com/300" },
-  { id: 11, name: "Kantipur Temple House", image: "https://via.placeholder.com/300" },
-  { id: 12, name: "Herenya Lyaku", image: "https://via.placeholder.com/300" },
-  { id: 13, name: "Meghauli Serai", image: "https://via.placeholder.com/300" },
-  { id: 14, name: "Tiger Tops Tharu Lodge", image: "https://via.placeholder.com/300" },
-  { id: 15, name: "Barahi Jungle Lodge", image: "https://via.placeholder.com/300" },
-  { id: 16, name: "Hotel Yak & Yeti", image: "https://via.placeholder.com/300" },
-  { id: 17, name: "Shangri-La Kathmandu", image: "https://via.placeholder.com/300" },
-  { id: 18, name: "Hotel Shanker", image: "https://via.placeholder.com/300" },
-  { id: 19, name: "Aloft Kathmandu", image: "https://via.placeholder.com/300" },
-  { id: 20, name: "Vivanta Kathmandu", image: "https://via.placeholder.com/300" },
-  { id: 21, name: "Radisson Hotel Kathmandu", image: "https://via.placeholder.com/300" },
-  { id: 22, name: "Gokarna Forest Resort", image: "https://via.placeholder.com/300" },
-  { id: 23, name: "Dwarika's Hotel", image: "https://via.placeholder.com/300" },
-  { id: 24, name: "Hotel Himalaya", image: "https://via.placeholder.com/300" },
-  { id: 25, name: "Club Himalaya Nagarkot", image: "https://via.placeholder.com/300" },
-  { id: 26, name: "Park Village Hotel", image: "https://via.placeholder.com/300" },
-  { id: 27, name: "Kasara Resort", image: "https://via.placeholder.com/300" },
-  { id: 28, name: "Fishtail Lodge Pokhara", image: "https://via.placeholder.com/300" },
-  { id: 29, name: "Temple Tree Resort", image: "https://via.placeholder.com/300" },
-  { id: 30, name: "Atithi Resort & Spa", image: "https://via.placeholder.com/300" },
-  { id: 31, name: "Mount Kailash Resort", image: "https://via.placeholder.com/300" },
-  { id: 32, name: "Hotel Barahi", image: "https://via.placeholder.com/300" },
-  { id: 33, name: "Waterfront Resort Pokhara", image: "https://via.placeholder.com/300" },
-  { id: 34, name: "Hotel Pokhara Grande", image: "https://via.placeholder.com/300" },
-  { id: 35, name: "The Begnas Lake Resort", image: "https://via.placeholder.com/300" },
-  { id: 36, name: "Taj Meghauli Serai", image: "https://via.placeholder.com/300" },
-  { id: 37, name: "The Pavilions Himalayas", image: "https://via.placeholder.com/300" },
-  { id: 38, name: "Hotel Country Villa", image: "https://via.placeholder.com/300" },
-  { id: 39, name: "Panorama View Tower Hotel", image: "https://via.placeholder.com/300" },
-  { id: 40, name: "Hotel View Point", image: "https://via.placeholder.com/300" },
-  { id: 41, name: "Chandeshwori Hotel", image: "https://via.placeholder.com/300" },
-  { id: 42, name: "Hotel Snow Peak", image: "https://via.placeholder.com/300" },
-  { id: 43, name: "Hotel KGH Group", image: "https://via.placeholder.com/300" },
-  { id: 44, name: "Baber Mahal Vilas", image: "https://via.placeholder.com/300" },
-  { id: 45, name: "Hotel Moonlight", image: "https://via.placeholder.com/300" },
-  { id: 46, name: "Hotel Buddha", image: "https://via.placeholder.com/300" },
-  { id: 47, name: "Hotel Ganesh Himal", image: "https://via.placeholder.com/300" },
-  { id: 48, name: "Hotel Encounter Nepal", image: "https://via.placeholder.com/300" },
-  { id: 49, name: "Hotel Vajra", image: "https://via.placeholder.com/300" },
-  { id: 50, name: "Ambassador Garden Home", image: "https://via.placeholder.com/300" },
-];
+const API_BASE = "http://127.0.0.1:3001/api/venues";
+const FALLBACK_IMAGE = "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=1200&h=800&fit=crop";
 
 // Pagination setup - Show 8 venues per page
 const venuesPerPage = 9;
 
 const Venue = () => {
   const navigate = useNavigate();
+  const [venues, setVenues] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [priceRange, setPriceRange] = useState([0, 10000]);
   const [showFilters, setShowFilters] = useState(false);
 
+  useEffect(() => {
+    let cancelled = false;
+
+    const load = async () => {
+      try {
+        setLoading(true);
+        setError("");
+        const res = await fetch(API_BASE);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.message || "Failed to load venues");
+        if (!cancelled) setVenues(Array.isArray(data) ? data : []);
+      } catch (e) {
+        if (!cancelled) setError(e?.message || "Failed to load venues");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    load();
+    return () => { cancelled = true; };
+  }, []);
+
+  const filteredVenues = useMemo(() => {
+    return venues.filter((v) => {
+      const price = Number(v.pricePerDay || 0);
+      return price >= priceRange[0] && price <= priceRange[1];
+    });
+  }, [venues, priceRange]);
+
   // Calculate the index of the first and last venues on the current page
   const indexOfLastVenue = currentPage * venuesPerPage;
   const indexOfFirstVenue = indexOfLastVenue - venuesPerPage;
-  const currentVenues = venues.slice(indexOfFirstVenue, indexOfLastVenue);
+  const currentVenues = filteredVenues.slice(indexOfFirstVenue, indexOfLastVenue);
 
   // Change page
   const paginate = (pageNumber) => setCurrentPage(pageNumber);
 
   // Total pages calculation
-  const totalPages = Math.ceil(venues.length / venuesPerPage);
+  const totalPages = Math.max(1, Math.ceil(filteredVenues.length / venuesPerPage));
 
   const handlePriceChange = (index, value) => {
     const newRange = [...priceRange];
@@ -173,22 +153,33 @@ const Venue = () => {
 
       {/* Venue Cards */}
       <div className="max-w-7xl mx-auto px-6">
+        {loading ? (
+          <div className="py-24 text-center text-gray-600 font-semibold">Loading venues...</div>
+        ) : error ? (
+          <div className="py-24 text-center">
+            <p className="text-red-600 font-semibold">{error}</p>
+            <p className="text-gray-500 mt-2">Make sure backend is running and venues are approved.</p>
+          </div>
+        ) : currentVenues.length === 0 ? (
+          <div className="py-24 text-center text-gray-600 font-semibold">No venues found.</div>
+        ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-8">
           {currentVenues.map((venue) => (
             <motion.div
-              key={venue.id}
+              key={venue._id}
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               whileHover={{ y: -8 }}
               className="bg-white rounded-2xl overflow-hidden shadow-lg hover:shadow-2xl transition-all duration-300 border border-gray-100 group cursor-pointer"
-              onClick={() => navigate(`/venue/${venue.id}`)}
+              onClick={() => navigate(`/venue/${venue._id}`)}
             >
               {/* Image */}
               <div className="relative overflow-hidden">
                 <img
-                  src={venue.image}
+                  src={venue.images?.[0] || FALLBACK_IMAGE}
                   alt={venue.name}
                   className="w-full h-64 object-cover group-hover:scale-110 transition-transform duration-300"
+                  onError={(e) => { e.currentTarget.src = FALLBACK_IMAGE; }}
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
               </div>
@@ -199,7 +190,7 @@ const Venue = () => {
                   {venue.name}
                 </h3>
                 <p className="text-gray-600 text-sm mb-4">
-                  Experience the best ambiance for your event at {venue.name}.
+                  {venue.city}{venue.category?.name ? ` • ${venue.category.name}` : ""}
                 </p>
 
                 {/* Reserve Button */}
@@ -208,7 +199,7 @@ const Venue = () => {
                   whileTap={{ scale: 0.95 }}
                   onClick={(e) => {
                     e.stopPropagation();
-                    navigate(`/venue/${venue.id}`);
+                    navigate(`/venue/${venue._id}`);
                   }}
                   className="w-full bg-gradient-to-r from-[#1E40AF] to-[#10B981] text-white px-6 py-3 rounded-lg font-semibold shadow-lg hover:shadow-xl transition-all hover:from-[#1E3A8A] hover:to-[#059669]"
                 >
@@ -218,6 +209,7 @@ const Venue = () => {
             </motion.div>
           ))}
         </div>
+        )}
       </div>
 
       {/* Page Numbers Pagination */}

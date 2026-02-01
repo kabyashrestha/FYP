@@ -5,7 +5,7 @@ const {
   getAllUsers, toggleBlockUser, deleteUser,
   getAllVendors, getPendingVendors, updateVendorStatus,
   getAllCategories, createCategory, updateCategory, deleteCategory,
-  getAllVenues, getVenueDetails, updateVenueApproval, toggleVenueStatus, deleteVenue,
+  getAllVenues, getVenueDetails, createVenue, updateVenueApproval, toggleVenueStatus, deleteVenue,
   getAllBookings, updateBookingStatus,
   getReports,
 } = require("../controllers/adminController");
@@ -37,6 +37,7 @@ router.delete("/categories/:categoryId", deleteCategory);
 
 // Venue Management
 router.get("/venues", getAllVenues);
+router.post("/venues", createVenue);
 router.get("/venues/:venueId", getVenueDetails);
 router.patch("/venues/:venueId/approve", updateVenueApproval);
 router.patch("/venues/:venueId/status", toggleVenueStatus);

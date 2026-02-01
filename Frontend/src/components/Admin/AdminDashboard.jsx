@@ -6,7 +6,7 @@ import {
   FaPlus, FaHome, FaChartBar, FaRupeeSign, FaEye
 } from "react-icons/fa";
 
-const API_URL = "http://localhost:3001/api/admin";
+const API_URL = "http://127.0.0.1:3001/api/admin";
 
 // ==================== MAIN DASHBOARD ====================
 const AdminDashboard = () => {
@@ -379,6 +379,23 @@ const VendorsSection = () => {
 const VenuesSection = () => {
   const [venues, setVenues] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [showCreate, setShowCreate] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const [isCreating, setIsCreating] = useState(false);
+  const [createForm, setCreateForm] = useState({
+    name: "",
+    description: "",
+    address: "",
+    city: "",
+    capacity: "",
+    pricePerDay: "",
+    imagesCsv: "",
+    amenitiesCsv: "",
+    contactPhone: "",
+    contactEmail: "",
+    isApproved: true,
+    isActive: true,
+  });
   const getToken = () => sessionStorage.getItem("token");
 
   useEffect(() => { fetchVenues(); }, []);
@@ -412,14 +429,264 @@ const VenuesSection = () => {
     else fetchVenues();
   };
 
+  const openCreate = async () => {
+    setShowCreate(true);
+    setCreateError("");
+  };
+
+  const submitCreate = async (e) => {
+    e.preventDefault();
+    setIsCreating(true);
+    setCreateError("");
+    try {
+      const token = getToken();
+      const url = new URL(`${API_URL}/venues`);
+
+      if (!token) {
+        throw new Error("You are not logged in (missing token). Please login again.");
+      }
+
+      const images = createForm.imagesCsv
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const amenities = createForm.amenitiesCsv
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      const payload = {
+        name: createForm.name,
+        description: createForm.description,
+        address: createForm.address,
+        city: createForm.city,
+        capacity: createForm.capacity,
+        pricePerDay: createForm.pricePerDay,
+        images,
+        amenities,
+        contactPhone: createForm.contactPhone,
+        contactEmail: createForm.contactEmail,
+        isApproved: createForm.isApproved,
+        isActive: createForm.isActive,
+      };
+
+      const res = await fetch(url.toString(), {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.message || "Failed to create venue");
+
+      setShowCreate(false);
+      setCreateForm({
+        name: "",
+        description: "",
+        address: "",
+        city: "",
+        capacity: "",
+        pricePerDay: "",
+        imagesCsv: "",
+        amenitiesCsv: "",
+        contactPhone: "",
+        contactEmail: "",
+        isApproved: true,
+        isActive: true,
+      });
+      fetchVenues();
+    } catch (err) {
+      setCreateError(err?.message || "Failed to create venue");
+    } finally {
+      setIsCreating(false);
+    }
+  };
+
   if (loading) return <LoadingSpinner />;
 
   return (
     <div>
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold text-slate-800">Venue Management</h1>
-        <p className="text-slate-500 mt-1">Monitor and manage all venues</p>
+      <div className="mb-8 flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold text-slate-800">Venue Management</h1>
+          <p className="text-slate-500 mt-1">Monitor and manage all venues</p>
+        </div>
+        <button
+          onClick={openCreate}
+          className="flex items-center gap-2 px-5 py-3 bg-slate-800 text-white rounded-xl hover:bg-slate-700 transition-colors font-semibold"
+        >
+          <FaPlus size={14} /> Add Venue
+        </button>
       </div>
+
+      {/* Create Venue Modal */}
+      {showCreate && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-2xl p-6 w-full max-w-2xl shadow-2xl">
+            <div className="flex items-start justify-between mb-4">
+              <div>
+                <h2 className="text-xl font-bold text-slate-800">Add Venue</h2>
+                <p className="text-sm text-slate-500">This venue will be visible on the website when Approved + Active.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCreate(false)}
+                className="px-3 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+              >
+                Close
+              </button>
+            </div>
+
+            {createError && (
+              <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
+                {createError}
+              </div>
+            )}
+
+            <form onSubmit={submitCreate} className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Name *</label>
+                  <input
+                    value={createForm.name}
+                    onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })}
+                    className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">City *</label>
+                  <input
+                    value={createForm.city}
+                    onChange={(e) => setCreateForm({ ...createForm, city: e.target.value })}
+                    className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
+                    required
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Address *</label>
+                  <input
+                    value={createForm.address}
+                    onChange={(e) => setCreateForm({ ...createForm, address: e.target.value })}
+                    className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
+                    required
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Description</label>
+                  <textarea
+                    value={createForm.description}
+                    onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
+                    className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
+                    rows="3"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Capacity *</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={createForm.capacity}
+                    onChange={(e) => setCreateForm({ ...createForm, capacity: e.target.value })}
+                    className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Price/Day (Rs.) *</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={createForm.pricePerDay}
+                    onChange={(e) => setCreateForm({ ...createForm, pricePerDay: e.target.value })}
+                    className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
+                    required
+                  />
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Images (comma separated URLs)</label>
+                  <input
+                    value={createForm.imagesCsv}
+                    onChange={(e) => setCreateForm({ ...createForm, imagesCsv: e.target.value })}
+                    className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
+                    placeholder="https://..., https://..."
+                  />
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Amenities (comma separated)</label>
+                  <input
+                    value={createForm.amenitiesCsv}
+                    onChange={(e) => setCreateForm({ ...createForm, amenitiesCsv: e.target.value })}
+                    className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
+                    placeholder="Parking, WiFi, Catering"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Contact phone</label>
+                  <input
+                    value={createForm.contactPhone}
+                    onChange={(e) => setCreateForm({ ...createForm, contactPhone: e.target.value })}
+                    className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Contact email</label>
+                  <input
+                    type="email"
+                    value={createForm.contactEmail}
+                    onChange={(e) => setCreateForm({ ...createForm, contactEmail: e.target.value })}
+                    className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <input
+                    id="venueApproved"
+                    type="checkbox"
+                    checked={createForm.isApproved}
+                    onChange={(e) => setCreateForm({ ...createForm, isApproved: e.target.checked })}
+                  />
+                  <label htmlFor="venueApproved" className="text-sm font-medium text-slate-700">Approved (show on website)</label>
+                </div>
+                <div className="flex items-center gap-3">
+                  <input
+                    id="venueActive"
+                    type="checkbox"
+                    checked={createForm.isActive}
+                    onChange={(e) => setCreateForm({ ...createForm, isActive: e.target.checked })}
+                  />
+                  <label htmlFor="venueActive" className="text-sm font-medium text-slate-700">Active</label>
+                </div>
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCreate(false)}
+                  className="flex-1 py-3 border border-slate-200 text-slate-600 rounded-xl hover:bg-slate-50 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreating}
+                  className="flex-1 py-3 bg-slate-800 text-white rounded-xl hover:bg-slate-700 font-semibold disabled:opacity-60"
+                >
+                  {isCreating ? "Creating..." : "Create Venue"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
         {venues.length === 0 ? (

@@ -2,6 +2,7 @@ const User = require("../models/User");
 const Venue = require("../models/Venue");
 const VenueCategory = require("../models/VenueCategory");
 const Booking = require("../models/Booking");
+const mongoose = require("mongoose");
 
 // ==================== DASHBOARD STATS ====================
 const getDashboardStats = async (req, res) => {
@@ -222,6 +223,90 @@ const getAllVenues = async (req, res) => {
   }
 };
 
+// Admin: create venue directly (approved by default)
+const createVenue = async (req, res) => {
+  try {
+    const {
+      name,
+      description,
+      address,
+      city,
+      category,
+      vendor,
+      capacity,
+      pricePerDay,
+      images,
+      amenities,
+      contactPhone,
+      contactEmail,
+      isApproved,
+      isActive,
+    } = req.body;
+
+    const vendorId =
+      vendor ||
+      (mongoose.isValidObjectId(req.user?.id) ? req.user.id : null);
+
+    // If category not provided, auto-create/use a default one
+    let categoryId = category;
+    if (!categoryId) {
+      let defaultCat = await VenueCategory.findOne({ name: "Uncategorized" });
+      if (!defaultCat) {
+        defaultCat = await VenueCategory.create({
+          name: "Uncategorized",
+          description: "Default category (auto-created)",
+          icon: "🏷️",
+          isActive: true,
+        });
+      }
+      categoryId = String(defaultCat._id);
+    }
+
+    if (!name || !address || !city || !vendorId || !capacity || !pricePerDay) {
+      return res.status(400).json({
+        message:
+          "Missing required fields: name, address, city, capacity, pricePerDay. Vendor is taken from current admin.",
+      });
+    }
+
+    // Verify references exist (optional but safer)
+    const [catDoc, vendorDoc] = await Promise.all([
+      VenueCategory.findById(categoryId),
+      User.findById(vendorId),
+    ]);
+
+    if (!catDoc) return res.status(400).json({ message: "Invalid category" });
+    if (!vendorDoc) return res.status(400).json({ message: "Invalid vendor" });
+
+    const venue = await Venue.create({
+      name,
+      description: description || "",
+      address,
+      city,
+      category: categoryId,
+      vendor: vendorId,
+      capacity: Number(capacity),
+      pricePerDay: Number(pricePerDay),
+      images: Array.isArray(images) ? images : [],
+      amenities: Array.isArray(amenities) ? amenities : [],
+      contactPhone: contactPhone || "",
+      contactEmail: contactEmail || "",
+      // Admin-created venues should appear on website by default
+      isApproved: typeof isApproved === "boolean" ? isApproved : true,
+      isActive: typeof isActive === "boolean" ? isActive : true,
+    });
+
+    const created = await Venue.findById(venue._id)
+      .populate("category", "name")
+      .populate("vendor", "name email");
+
+    res.status(201).json({ message: "Venue created", venue: created });
+  } catch (error) {
+    console.error("Create venue error:", error);
+    res.status(500).json({ message: "Error creating venue" });
+  }
+};
+
 const getVenueDetails = async (req, res) => {
   try {
     const { venueId } = req.params;
@@ -375,7 +460,7 @@ module.exports = {
   getAllUsers, toggleBlockUser, deleteUser,
   getAllVendors, getPendingVendors, updateVendorStatus,
   getAllCategories, createCategory, updateCategory, deleteCategory,
-  getAllVenues, getVenueDetails, updateVenueApproval, toggleVenueStatus, deleteVenue,
+  getAllVenues, createVenue, getVenueDetails, updateVenueApproval, toggleVenueStatus, deleteVenue,
   getAllBookings, updateBookingStatus,
   getReports,
 };

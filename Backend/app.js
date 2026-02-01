@@ -4,6 +4,7 @@ const passport = require("passport");
 const setupPassport = require("./config/passport");
 const authRoutes = require("./routes/authRoutes");
 const adminRoutes = require("./routes/adminRoutes");
+const venueRoutes = require("./routes/venueRoutes");
 const { register, login } = require("./controllers/authController");
 
 const app = express();
@@ -33,6 +34,9 @@ app.get("/", (req, res) => {
 app.post("/register", register);
 app.post("/login", login);
 app.use("/auth", authRoutes);
+
+// Public venue routes (website)
+app.use("/api/venues", venueRoutes);
 
 // Admin API routes (protected)
 //This line connect all the admin endpoints to the adminRoutes file
