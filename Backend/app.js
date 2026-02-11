@@ -1,10 +1,12 @@
 const express = require("express");
+const path = require("path");
 const cors = require("cors");
 const passport = require("passport");
 const setupPassport = require("./config/passport");
 const authRoutes = require("./routes/authRoutes");
 const adminRoutes = require("./routes/adminRoutes");
 const venueRoutes = require("./routes/venueRoutes");
+const vendorRoutes = require("./routes/vendorRoutes");
 const { register, login } = require("./controllers/authController");
 
 const app = express();
@@ -12,12 +14,18 @@ const app = express();
 // Setup Google OAuth
 setupPassport();
 
+// Static uploads (vendor documents, etc.)
+app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+
 // Middleware
 app.use(cors({ 
   origin: [
     process.env.CLIENT_URL || "http://localhost:3000",
     "http://localhost:5173",
-    "http://localhost:5003"
+    "http://127.0.0.1:5173",
+    "http://localhost:5003",
+    "http://127.0.0.1:3000",
+    "http://127.0.0.1:5003"
   ],
   credentials: true 
 }));
@@ -37,6 +45,9 @@ app.use("/auth", authRoutes);
 
 // Public venue routes (website)
 app.use("/api/venues", venueRoutes);
+
+// Vendor routes (JWT required): apply
+app.use("/api/vendor", vendorRoutes);
 
 // Admin API routes (protected)
 //This line connect all the admin endpoints to the adminRoutes file

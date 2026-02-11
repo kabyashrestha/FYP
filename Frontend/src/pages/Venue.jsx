@@ -3,7 +3,9 @@ import { motion } from "framer-motion";
 import { Link, useNavigate } from 'react-router-dom';
 import { SlidersHorizontal } from 'lucide-react';
 
-const API_BASE = "http://127.0.0.1:3001/api/venues";
+// Use relative URL so Vite proxy forwards to backend; fallback for when proxy isn't used
+const API_BASE = "/api/venues";
+const API_FALLBACK = "http://127.0.0.1:3001/api/venues";
 const FALLBACK_IMAGE = "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=1200&h=800&fit=crop";
 
 // Pagination setup - Show 8 venues per page
@@ -15,7 +17,7 @@ const Venue = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
-  const [priceRange, setPriceRange] = useState([0, 10000]);
+  const [priceRange, setPriceRange] = useState([0, 500000]);
   const [showFilters, setShowFilters] = useState(false);
 
   useEffect(() => {
@@ -25,10 +27,26 @@ const Venue = () => {
       try {
         setLoading(true);
         setError("");
-        const res = await fetch(API_BASE);
-        const data = await res.json();
-        if (!res.ok) throw new Error(data?.message || "Failed to load venues");
-        if (!cancelled) setVenues(Array.isArray(data) ? data : []);
+        let res = await fetch(API_BASE);
+        let data;
+        try {
+          data = await res.json();
+        } catch {
+          data = null;
+        }
+        // If proxy failed or response isn't a JSON array, try direct backend URL
+        if (!res.ok || !Array.isArray(data)) {
+          res = await fetch(API_FALLBACK);
+          try {
+            data = await res.json();
+          } catch {
+            data = [];
+          }
+        }
+        if (!cancelled) {
+          setVenues(Array.isArray(data) ? data : []);
+          if (!res?.ok) setError("Could not load venues. Is the backend running on port 3001?");
+        }
       } catch (e) {
         if (!cancelled) setError(e?.message || "Failed to load venues");
       } finally {
@@ -42,7 +60,8 @@ const Venue = () => {
 
   const filteredVenues = useMemo(() => {
     return venues.filter((v) => {
-      const price = Number(v.pricePerDay || 0);
+      const price = Number(v.pricePerDay);
+      if (Number.isNaN(price)) return true;
       return price >= priceRange[0] && price <= priceRange[1];
     });
   }, [venues, priceRange]);
@@ -109,20 +128,20 @@ const Venue = () => {
               {/* Price Range Slider */}
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-4">
-                  Price Range: NPR {priceRange[0]} - NPR {priceRange[1]}
+                  Price Range: NPR {priceRange[0].toLocaleString()} - NPR {priceRange[1].toLocaleString()}
                 </label>
                 <div className="space-y-4">
                   <div className="relative">
                     <input
                       type="range"
                       min="0"
-                      max="10000"
-                      step="100"
-                      value={priceRange[0]}
+                      max="500000"
+                      step="1000"
+                      value={Math.min(priceRange[0], 500000)}
                       onChange={(e) => handlePriceChange(0, e.target.value)}
                       className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-[#1E40AF]"
                       style={{
-                        background: `linear-gradient(to right, #1E40AF 0%, #1E40AF ${(priceRange[0] / 10000) * 100}%, #E5E7EB ${(priceRange[0] / 10000) * 100}%, #E5E7EB 100%)`
+                        background: `linear-gradient(to right, #1E40AF 0%, #1E40AF ${(priceRange[0] / 500000) * 100}%, #E5E7EB ${(priceRange[0] / 500000) * 100}%, #E5E7EB 100%)`
                       }}
                     />
                   </div>
@@ -130,19 +149,19 @@ const Venue = () => {
                     <input
                       type="range"
                       min="0"
-                      max="10000"
-                      step="100"
-                      value={priceRange[1]}
+                      max="500000"
+                      step="1000"
+                      value={Math.min(priceRange[1], 500000)}
                       onChange={(e) => handlePriceChange(1, e.target.value)}
                       className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-[#10B981]"
                       style={{
-                        background: `linear-gradient(to right, #E5E7EB 0%, #E5E7EB ${(priceRange[1] / 10000) * 100}%, #10B981 ${(priceRange[1] / 10000) * 100}%, #10B981 100%)`
+                        background: `linear-gradient(to right, #E5E7EB 0%, #E5E7EB ${(priceRange[1] / 500000) * 100}%, #10B981 ${(priceRange[1] / 500000) * 100}%, #10B981 100%)`
                       }}
                     />
                   </div>
                   <div className="flex justify-between text-sm text-gray-600">
                     <span>NPR 0</span>
-                    <span>NPR 10,000</span>
+                    <span>NPR 5,00,000</span>
                   </div>
                 </div>
               </div>

@@ -9,21 +9,32 @@ const OAuthSuccess = () => {
     const token = searchParams.get("token");
 
     if (token) {
-      // Save token
       sessionStorage.setItem("token", token);
 
-      // Decode token to get user info (simple decode, not verify)
+      // Decode JWT to get user info (id, name, email, role) so vendor sees Vendor Dashboard
       try {
         const payload = JSON.parse(atob(token.split(".")[1]));
-        sessionStorage.setItem("user", JSON.stringify({
+        const user = {
+          id: payload.id,
           name: payload.name,
           email: payload.email,
-        }));
+          role: payload.role || "user",
+        };
+        sessionStorage.setItem("user", JSON.stringify(user));
+
+        // Redirect vendor to Vendor Dashboard, admin to Admin Dashboard
+        if (payload.role === "vendor") {
+          navigate("/vendor-dashboard");
+          return;
+        }
+        if (payload.role === "admin") {
+          navigate("/admin-dashboard");
+          return;
+        }
       } catch (e) {
         console.error("Failed to decode token");
       }
 
-      // Go to home page
       navigate("/");
     } else {
       navigate("/login");

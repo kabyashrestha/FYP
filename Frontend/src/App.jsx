@@ -14,6 +14,8 @@ import NoPage from './pages/NoPage'
 import BookingForm from './pages/BookingForm'
 import AdminDashboard from './components/Admin/AdminDashboard'
 import OAuthSuccess from './pages/OAuthSuccess'
+import VendorRegister from './pages/VendorRegister'
+import VendorDashboard from './pages/VendorDashboard'
 
 // Protected Admin Route
 const AdminRoute = ({ children }) => {
@@ -21,6 +23,17 @@ const AdminRoute = ({ children }) => {
   const token = sessionStorage.getItem('token');
   
   if (!token || user.role !== 'admin') {
+    return <Navigate to="/login" replace />;
+  }
+  return children;
+};
+
+// Protected Vendor Route
+const VendorRoute = ({ children }) => {
+  const user = JSON.parse(sessionStorage.getItem('user') || '{}');
+  const token = sessionStorage.getItem('token');
+  
+  if (!token || user.role !== 'vendor') {
     return <Navigate to="/login" replace />;
   }
   return children;
@@ -43,6 +56,7 @@ const App = () => {
           <Route path="register" element={<Register />} />
           <Route path="oauth-success" element={<OAuthSuccess />} />
           <Route path="booking" element={<BookingForm />} />
+          <Route path="vendor-register" element={<VendorRegister />} />
           <Route path="*" element={<NoPage />} />
         </Route>
 
@@ -53,6 +67,15 @@ const App = () => {
             <AdminRoute>
               <AdminDashboard />
             </AdminRoute>
+          } 
+        />
+        {/* Protected Vendor Route */}
+        <Route 
+          path="/vendor-dashboard" 
+          element={
+            <VendorRoute>
+              <VendorDashboard />
+            </VendorRoute>
           } 
         />
       </Routes>

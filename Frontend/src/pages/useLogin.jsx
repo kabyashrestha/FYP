@@ -30,14 +30,14 @@ const useLogin = () => {
       const data = await response.json();
 
       if (response.ok) {
-        // Successful backend login
+        // Successful backend login - store full user (id, name, email, role) so vendor sees Vendor Dashboard
         sessionStorage.setItem('user', JSON.stringify(data.user));
         sessionStorage.setItem('token', data.token);
         
         setSuccessMessage(true);
-        setTimeout(() => {
-          navigate(data.user.role === 'admin' ? '/admin-dashboard' : '/');
-        }, 1500);
+        const role = data.user?.role;
+        const path = role === 'admin' ? '/admin-dashboard' : role === 'vendor' ? '/vendor-dashboard' : '/';
+        setTimeout(() => navigate(path), 1500);
         return;
       }
 

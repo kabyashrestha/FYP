@@ -23,6 +23,7 @@ const userSchema = new mongoose.Schema({
   vendorInfo: {
     businessName: { type: String },
     businessAddress: { type: String },
+    idNumber: { type: String }, // citizenship, license, or passport number
     documents: [{
       name: { type: String },
       url: { type: String },
@@ -38,6 +39,7 @@ const userSchema = new mongoose.Schema({
   },
   
   createdAt: { type: Date, default: Date.now },
+  updatedAt: { type: Date, default: Date.now },
 });
 
 module.exports = mongoose.model("User", userSchema);

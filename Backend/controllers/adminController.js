@@ -2,6 +2,8 @@ const User = require("../models/User");
 const Venue = require("../models/Venue");
 const VenueCategory = require("../models/VenueCategory");
 const Booking = require("../models/Booking");
+const VendorApplication = require("../models/VendorApplication");
+const Vendor = require("../models/Vendor");
 const mongoose = require("mongoose");
 
 // ==================== DASHBOARD STATS ====================
@@ -97,10 +99,28 @@ const deleteUser = async (req, res) => {
 // VENDOR MANAGEMENT
 const getAllVendors = async (req, res) => {
   try {
-    const vendors = await User.find({ role: "vendor" })
+    const usersWithVendorRole = await User.find({ role: "vendor" })
       .select("-password")
       .sort({ createdAt: -1 });
-    res.json(vendors);
+
+    // Sync vendors collection: ensure each user with role "vendor" has a document in vendors (for DB list)
+    for (const user of usersWithVendorRole) {
+      await Vendor.findOneAndUpdate(
+        { userId: user._id },
+        {
+          userId: user._id,
+          fullName: user.name,
+          businessName: user.vendorInfo?.businessName || user.name,
+          idNumber: user.vendorInfo?.idNumber || "",
+          documentImagePath: user.vendorInfo?.documents?.[0]?.url || "",
+          status: "approved",
+          updatedAt: new Date(),
+        },
+        { upsert: true, new: true }
+      );
+    }
+
+    res.json(usersWithVendorRole);
   } catch (error) {
     res.status(500).json({ message: "Error fetching vendors" });
   }
@@ -144,6 +164,123 @@ const updateVendorStatus = async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ message: "Error updating vendor status" });
+  }
+};
+
+// ==================== VENDOR APPLICATIONS (registration flow) ====================
+const getVendorApplications = async (req, res) => {
+  try {
+    const applications = await VendorApplication.find()
+      .populate("userId", "name email phone")
+      .sort({ createdAt: -1 });
+    res.json(applications);
+  } catch (error) {
+    console.error("Error fetching vendor applications:", error);
+    res.status(500).json({ message: "Error fetching vendor applications" });
+  }
+};
+
+const approveVendorApplication = async (req, res) => {
+  try {
+    const { applicationId } = req.params;
+    const application = await VendorApplication.findById(applicationId);
+    if (!application) {
+      return res.status(404).json({ message: "Application not found" });
+    }
+    if (application.status !== "pending") {
+      return res.status(400).json({ message: "Application is not pending" });
+    }
+
+    const user = await User.findById(application.userId);
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    const vendorInfo = {
+      businessName: application.hotelOrVenueName,
+      idNumber: application.idNumber,
+      verificationStatus: "approved",
+      verifiedAt: new Date(),
+      documents: [...(user.vendorInfo?.documents || []), {
+        name: "id_document",
+        url: application.documentImagePath,
+        uploadedAt: new Date(),
+      }],
+    };
+
+    const updatedUser = await User.findByIdAndUpdate(
+      application.userId,
+      {
+        $set: {
+          role: "vendor",
+          vendorInfo,
+          updatedAt: new Date(),
+        },
+      },
+      { new: true }
+    );
+
+    if (!updatedUser) {
+      return res.status(500).json({ message: "Failed to update user" });
+    }
+
+    application.status = "approved";
+    application.reviewedAt = new Date();
+    application.reviewedBy = req.user?.id;
+    application.updatedAt = new Date();
+    await application.save();
+
+    // Add/update document in vendors collection (vendor id = user id, stored in User table)
+    await Vendor.findOneAndUpdate(
+      { userId: application.userId },
+      {
+        userId: application.userId,
+        fullName: application.fullName,
+        businessName: application.hotelOrVenueName,
+        idNumber: application.idNumber,
+        documentImagePath: application.documentImagePath,
+        status: "approved",
+        updatedAt: new Date(),
+      },
+      { upsert: true, new: true }
+    );
+
+    res.json({
+      message: "Application approved. User is now a vendor and can log in to see Vendor Dashboard.",
+      application: { _id: application._id, status: application.status },
+    });
+  } catch (error) {
+    console.error("Error approving application:", error);
+    res.status(500).json({ message: "Error approving application" });
+  }
+};
+
+const rejectVendorApplication = async (req, res) => {
+  try {
+    const { applicationId } = req.params;
+    const { rejectionNote } = req.body || {};
+    const application = await VendorApplication.findById(applicationId);
+    if (!application) {
+      return res.status(404).json({ message: "Application not found" });
+    }
+    if (application.status !== "pending") {
+      return res.status(400).json({ message: "Application is not pending" });
+    }
+
+    application.status = "rejected";
+    application.rejectionNote = rejectionNote || "";
+    application.reviewedAt = new Date();
+    application.reviewedBy = req.user?.id;
+    application.updatedAt = new Date();
+    await application.save();
+
+    res.json({
+      message: "Application rejected.",
+      application: { _id: application._id, status: application.status },
+    });
+  } catch (error) {
+    console.error("Error rejecting application:", error);
+    res.status(500).json({ message: "Error rejecting application" });
   }
 };
 
@@ -265,7 +402,7 @@ const createVenue = async (req, res) => {
     if (!name || !address || !city || !vendorId || !capacity || !pricePerDay) {
       return res.status(400).json({
         message:
-          "Missing required fields: name, address, city, capacity, pricePerDay. Vendor is taken from current admin.",
+          "Missing required fields: name, address, city, vendor, capacity, pricePerDay. Please select a vendor in the form.",
       });
     }
 
@@ -291,9 +428,9 @@ const createVenue = async (req, res) => {
       amenities: Array.isArray(amenities) ? amenities : [],
       contactPhone: contactPhone || "",
       contactEmail: contactEmail || "",
-      // Admin-created venues should appear on website by default
-      isApproved: typeof isApproved === "boolean" ? isApproved : true,
-      isActive: typeof isActive === "boolean" ? isActive : true,
+      // Admin-created venues always show on public venue page
+      isApproved: true,
+      isActive: true,
     });
 
     const created = await Venue.findById(venue._id)
@@ -327,9 +464,18 @@ const updateVenueApproval = async (req, res) => {
     const { venueId } = req.params;
     const { isApproved } = req.body;
     
+    // When approving, also set isActive true so venue shows on public Venues page
+    const update = {
+      isApproved: Boolean(isApproved),
+      updatedAt: new Date(),
+    };
+    if (isApproved) {
+      update.isActive = true;
+    }
+    
     const venue = await Venue.findByIdAndUpdate(
       venueId,
-      { isApproved, updatedAt: new Date() },
+      update,
       { new: true }
     );
     
@@ -459,6 +605,7 @@ module.exports = {
   getDashboardStats,
   getAllUsers, toggleBlockUser, deleteUser,
   getAllVendors, getPendingVendors, updateVendorStatus,
+  getVendorApplications, approveVendorApplication, rejectVendorApplication,
   getAllCategories, createCategory, updateCategory, deleteCategory,
   getAllVenues, createVenue, getVenueDetails, updateVenueApproval, toggleVenueStatus, deleteVenue,
   getAllBookings, updateBookingStatus,

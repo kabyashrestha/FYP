@@ -45,6 +45,11 @@ const Footer = () => {
                   Contact
                 </Link>
               </li>
+              <li>
+                <Link to="/vendor-register" className="text-gray-400 hover:text-[#10B981] transition-colors">
+                  Be a Vendor
+                </Link>
+              </li>
             </ul>
           </div>
 

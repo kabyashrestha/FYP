@@ -76,13 +76,22 @@ const Navbar = () => {
               <span className="text-gray-700 font-semibold">
                 {user?.name || user?.email || "User"}
               </span>
-              {/* Dashboard link - only for admin */}
-              {user?.role === 'admin' && (
+              {/* Dashboard link - admin */}
+              {user?.role === "admin" && (
                 <Link
                   to="/admin-dashboard"
                   className="px-5 py-2.5 rounded-lg bg-gradient-to-r from-[#10B981] to-[#14B8A6] text-white font-semibold hover:from-[#059669] hover:to-[#0D9488] transition-all shadow-md hover:shadow-lg transform hover:-translate-y-0.5"
                 >
                   Dashboard
+                </Link>
+              )}
+              {/* Vendor Dashboard link - vendor */}
+              {user?.role === "vendor" && (
+                <Link
+                  to="/vendor-dashboard"
+                  className="px-5 py-2.5 rounded-lg bg-gradient-to-r from-[#10B981] to-[#14B8A6] text-white font-semibold hover:from-[#059669] hover:to-[#0D9488] transition-all shadow-md hover:shadow-lg transform hover:-translate-y-0.5"
+                >
+                  Vendor Dashboard
                 </Link>
               )}
               <button
@@ -156,14 +165,24 @@ const Navbar = () => {
                 <div className="pt-2 text-gray-700 font-semibold">
                   {user?.name || user?.email || "User"}
                 </div>
-                {/* Dashboard link - only for admin */}
-                {user?.role === 'admin' && (
+                {/* Dashboard link - admin */}
+                {user?.role === "admin" && (
                   <Link
                     to="/admin-dashboard"
                     className="mt-4 py-3 px-6 rounded-lg bg-gradient-to-r from-[#10B981] to-[#14B8A6] text-white font-semibold text-center hover:from-[#059669] hover:to-[#0D9488] transition shadow-md"
                     onClick={() => setIsMobileMenuOpen(false)}
                   >
                     Dashboard
+                  </Link>
+                )}
+                {/* Vendor Dashboard link - vendor */}
+                {user?.role === "vendor" && (
+                  <Link
+                    to="/vendor-dashboard"
+                    className="mt-4 py-3 px-6 rounded-lg bg-gradient-to-r from-[#10B981] to-[#14B8A6] text-white font-semibold text-center hover:from-[#059669] hover:to-[#0D9488] transition shadow-md"
+                    onClick={() => setIsMobileMenuOpen(false)}
+                  >
+                    Vendor Dashboard
                   </Link>
                 )}
                 <button

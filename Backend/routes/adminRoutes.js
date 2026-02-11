@@ -4,6 +4,7 @@ const {
   getDashboardStats,
   getAllUsers, toggleBlockUser, deleteUser,
   getAllVendors, getPendingVendors, updateVendorStatus,
+  getVendorApplications, approveVendorApplication, rejectVendorApplication,
   getAllCategories, createCategory, updateCategory, deleteCategory,
   getAllVenues, getVenueDetails, createVenue, updateVenueApproval, toggleVenueStatus, deleteVenue,
   getAllBookings, updateBookingStatus,
@@ -28,6 +29,11 @@ router.delete("/users/:userId", deleteUser);
 router.get("/vendors", getAllVendors);
 router.get("/vendors/pending", getPendingVendors);
 router.patch("/vendors/:vendorId/status", updateVendorStatus);
+
+// Vendor Applications (registration flow)
+router.get("/vendor-applications", getVendorApplications);
+router.patch("/vendor-applications/:applicationId/approve", approveVendorApplication);
+router.patch("/vendor-applications/:applicationId/reject", rejectVendorApplication);
 
 // Category Management
 router.get("/categories", getAllCategories);

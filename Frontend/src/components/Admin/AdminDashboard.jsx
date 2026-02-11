@@ -48,6 +48,7 @@ const AdminDashboard = () => {
     { id: "overview", label: "Dashboard", icon: FaChartLine },
     { id: "users", label: "Users", icon: FaUsers },
     { id: "vendors", label: "Vendors", icon: FaStore },
+    { id: "vendor-applications", label: "Vendor Applications", icon: FaStore },
     { id: "venues", label: "Venues", icon: FaBuilding },
     { id: "categories", label: "Categories", icon: FaTags },
     { id: "bookings", label: "Bookings", icon: FaCalendarCheck },
@@ -115,6 +116,7 @@ const AdminDashboard = () => {
           {activeTab === "overview" && <OverviewSection stats={stats} loading={loading} />}
           {activeTab === "users" && <UsersSection />}
           {activeTab === "vendors" && <VendorsSection />}
+          {activeTab === "vendor-applications" && <VendorApplicationsSection />}
           {activeTab === "venues" && <VenuesSection />}
           {activeTab === "categories" && <CategoriesSection />}
           {activeTab === "bookings" && <BookingsSection />}
@@ -375,9 +377,168 @@ const VendorsSection = () => {
   );
 };
 
+const UPLOADS_BASE = "http://127.0.0.1:3001/uploads";
+
+// ==================== VENDOR APPLICATIONS SECTION ====================
+const VendorApplicationsSection = () => {
+  const [applications, setApplications] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [acting, setActing] = useState(null);
+  const getToken = () => sessionStorage.getItem("token");
+
+  useEffect(() => {
+    fetchApplications();
+  }, []);
+
+  const fetchApplications = async () => {
+    try {
+      const res = await fetch(`${API_URL}/vendor-applications`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+      });
+      if (res.ok) setApplications(await res.json());
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleApprove = async (applicationId) => {
+    setActing(applicationId);
+    try {
+      const res = await fetch(`${API_URL}/vendor-applications/${applicationId}/approve`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${getToken()}`, "Content-Type": "application/json" },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.message || "Failed to approve");
+      fetchApplications();
+    } catch (err) {
+      alert(err?.message || "Failed to approve");
+    } finally {
+      setActing(null);
+    }
+  };
+
+  const handleReject = async (applicationId) => {
+    if (!confirm("Reject this application?")) return;
+    setActing(applicationId);
+    try {
+      const res = await fetch(`${API_URL}/vendor-applications/${applicationId}/reject`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${getToken()}`, "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.message || "Failed to reject");
+      fetchApplications();
+    } catch (err) {
+      alert(err?.message || "Failed to reject");
+    } finally {
+      setActing(null);
+    }
+  };
+
+  if (loading) return <LoadingSpinner />;
+
+  return (
+    <div>
+      <div className="mb-8">
+        <h1 className="text-3xl font-bold text-slate-800">Vendor Applications</h1>
+        <p className="text-slate-500 mt-1">Review and approve or reject vendor registration applications</p>
+      </div>
+
+      <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead className="bg-slate-50 border-b border-slate-100">
+              <tr>
+                {["Vendor Name", "Hotel/Venue", "ID Number", "Document", "Status", "Submitted", "Actions"].map((h) => (
+                  <th key={h} className="px-6 py-4 text-left text-sm font-semibold text-slate-600 whitespace-nowrap">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {applications.length === 0 ? (
+                <tr>
+                  <td colSpan="7" className="px-6 py-12 text-center text-slate-500">
+                    No vendor applications found
+                  </td>
+                </tr>
+              ) : (
+                applications.map((app) => (
+                  <tr key={app._id} className="hover:bg-slate-50 transition-colors">
+                    <td className="px-6 py-4">
+                      <p className="font-medium text-slate-800">{app.fullName}</p>
+                      {app.userId?.email && (
+                        <p className="text-sm text-slate-500">{app.userId.email}</p>
+                      )}
+                    </td>
+                    <td className="px-6 py-4 text-slate-700">{app.hotelOrVenueName}</td>
+                    <td className="px-6 py-4 text-slate-600 font-mono text-sm">{app.idNumber}</td>
+                    <td className="px-6 py-4">
+                      {app.documentImagePath ? (
+                        <a
+                          href={`${UPLOADS_BASE}/${app.documentImagePath}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-block"
+                        >
+                          <img
+                            src={`${UPLOADS_BASE}/${app.documentImagePath}`}
+                            alt="Document"
+                            className="h-14 w-20 object-cover rounded-lg border border-slate-200 hover:opacity-90"
+                          />
+                        </a>
+                      ) : (
+                        <span className="text-slate-400 text-sm">—</span>
+                      )}
+                    </td>
+                    <td className="px-6 py-4">
+                      <StatusBadge status={app.status} />
+                    </td>
+                    <td className="px-6 py-4 text-slate-600 text-sm">
+                      {app.createdAt ? new Date(app.createdAt).toLocaleDateString() : "—"}
+                    </td>
+                    <td className="px-6 py-4">
+                      {app.status === "pending" && (
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => handleApprove(app._id)}
+                            disabled={acting === app._id}
+                            className="p-2 rounded-lg bg-emerald-100 text-emerald-600 hover:bg-emerald-200 disabled:opacity-60 transition-colors"
+                            title="Approve"
+                          >
+                            <FaCheck size={14} />
+                          </button>
+                          <button
+                            onClick={() => handleReject(app._id)}
+                            disabled={acting === app._id}
+                            className="p-2 rounded-lg bg-red-100 text-red-600 hover:bg-red-200 disabled:opacity-60 transition-colors"
+                            title="Reject"
+                          >
+                            <FaTimes size={14} />
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 // ==================== VENUES SECTION ====================
 const VenuesSection = () => {
   const [venues, setVenues] = useState([]);
+  const [vendors, setVendors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [createError, setCreateError] = useState("");
@@ -387,6 +548,7 @@ const VenuesSection = () => {
     description: "",
     address: "",
     city: "",
+    vendor: "",
     capacity: "",
     pricePerDay: "",
     imagesCsv: "",
@@ -399,6 +561,15 @@ const VenuesSection = () => {
   const getToken = () => sessionStorage.getItem("token");
 
   useEffect(() => { fetchVenues(); }, []);
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const res = await fetch(`${API_URL}/vendors`, { headers: { Authorization: `Bearer ${getToken()}` } });
+        if (res.ok) setVendors(await res.json());
+      } catch (e) { console.error(e); }
+    };
+    load();
+  }, []);
 
   const fetchVenues = async () => {
     try {
@@ -429,9 +600,10 @@ const VenuesSection = () => {
     else fetchVenues();
   };
 
-  const openCreate = async () => {
+  const openCreate = () => {
     setShowCreate(true);
     setCreateError("");
+    setCreateForm((prev) => ({ ...prev, vendor: prev.vendor || "" }));
   };
 
   const submitCreate = async (e) => {
@@ -444,6 +616,9 @@ const VenuesSection = () => {
 
       if (!token) {
         throw new Error("You are not logged in (missing token). Please login again.");
+      }
+      if (!createForm.vendor) {
+        throw new Error("Please select a vendor. If none exist, approve a vendor application first.");
       }
 
       const images = createForm.imagesCsv
@@ -460,6 +635,7 @@ const VenuesSection = () => {
         description: createForm.description,
         address: createForm.address,
         city: createForm.city,
+        vendor: createForm.vendor,
         capacity: createForm.capacity,
         pricePerDay: createForm.pricePerDay,
         images,
@@ -488,6 +664,7 @@ const VenuesSection = () => {
         description: "",
         address: "",
         city: "",
+        vendor: "",
         capacity: "",
         pricePerDay: "",
         imagesCsv: "",
@@ -556,6 +733,25 @@ const VenuesSection = () => {
                     className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
                     required
                   />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Vendor *</label>
+                  <select
+                    value={createForm.vendor}
+                    onChange={(e) => setCreateForm({ ...createForm, vendor: e.target.value })}
+                    className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
+                    required
+                  >
+                    <option value="">Select vendor</option>
+                    {vendors.map((v) => (
+                      <option key={v._id} value={v._id}>
+                        {v.name || v.email} {v.vendorInfo?.businessName ? `(${v.vendorInfo.businessName})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                  {vendors.length === 0 && (
+                    <p className="mt-1 text-xs text-amber-600">No vendors yet. Approve a vendor application first.</p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1">City *</label>

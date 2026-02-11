@@ -26,17 +26,30 @@ const setupPassport = () => {
       },
       async (accessToken, refreshToken, profile, done) => {
         try {
-          // Check if user exists
+          const email = profile.emails?.[0]?.value;
+          if (!email) return done(new Error("No email from Google"), null);
+
+          // Find by Google ID first
           let user = await User.findOne({ googleId: profile.id });
 
           if (!user) {
-            // Create new user
-            user = await User.create({
-              googleId: profile.id,
-              name: profile.displayName,
-              email: profile.emails[0].value,
-              avatar: profile.photos[0]?.value || "",
-            });
+            // Link to existing user by email (e.g. they registered with email then approved as vendor)
+            user = await User.findOne({ email });
+            if (user) {
+              user.googleId = profile.id;
+              user.avatar = profile.photos?.[0]?.value || user.avatar;
+              if (!user.name) user.name = profile.displayName;
+              await user.save();
+            } else {
+              // New user: create with default role "user"
+              user = await User.create({
+                googleId: profile.id,
+                name: profile.displayName,
+                email,
+                avatar: profile.photos?.[0]?.value || "",
+                role: "user",
+              });
+            }
           }
 
           return done(null, user);
