@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { FaUser, FaEnvelope, FaPhone, FaUsers, FaCalendarAlt, FaClock, FaIdCard, FaCreditCard, FaCheckCircle } from "react-icons/fa";
 import axios from "axios";
+
+const API_BASE = "/api";
 
 // QR code image URL
 const qrCodeImage = "https://via.placeholder.com/300x300/1E40AF/FFFFFF?text=QR+Code";
@@ -20,6 +22,7 @@ const BookingForm = () => {
     time: bookingDetails?.time || "9:00 AM",
     idImage: null,
     venueName: bookingDetails?.venueName || "",
+    venueId: bookingDetails?.venueId || "",
   });
 
   const [paymentMethod, setPaymentMethod] = useState("bookNow");
@@ -27,8 +30,47 @@ const BookingForm = () => {
   const [pricePerTraveler] = useState(bookingDetails?.price || 0);
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [availability, setAvailability] = useState(null);
+  const [availabilityLoading, setAvailabilityLoading] = useState(false);
 
   const totalPrice = formData.travelers * pricePerTraveler;
+
+  useEffect(() => {
+    if (!formData.venueId || !formData.date) {
+      setAvailability(null);
+      return;
+    }
+    let cancelled = false;
+    setAvailabilityLoading(true);
+    const dateStr = formData.date.includes("T") ? formData.date.split("T")[0] : formData.date;
+    fetch(`${API_BASE}/venues/${formData.venueId}/availability?date=${encodeURIComponent(dateStr)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data) setAvailability(data);
+      })
+      .catch(() => {
+        try {
+          fetch(`http://127.0.0.1:3001/api/venues/${formData.venueId}/availability?date=${encodeURIComponent(dateStr)}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => { if (!cancelled && data) setAvailability(data); });
+        } catch (_) {}
+      })
+      .finally(() => {
+        if (!cancelled) setAvailabilityLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [formData.venueId, formData.date]);
+
+  const lastAlertDate = useRef(null);
+  useEffect(() => {
+    if (!availabilityLoading && availability && availability.remaining === 0 && formData.date) {
+      const dateKey = formData.date.slice(0, 10);
+      if (lastAlertDate.current !== dateKey) {
+        lastAlertDate.current = dateKey;
+        alert("The hotel is fully booked for this date. Please choose another date.");
+      }
+    } else if (availability?.remaining > 0) lastAlertDate.current = null;
+  }, [availabilityLoading, availability?.remaining, availability?.date, formData.date]);
 
   const handleInputChange = (e) => {
     const { name, value, files } = e.target;
@@ -68,8 +110,13 @@ const BookingForm = () => {
     if (formData.travelers < 1) {
       newErrors.travelers = "At least 1 traveler required";
     }
-    if (!formData.idImage) {
-      newErrors.idImage = "ID image is required";
+    if (availability && availability.remaining !== null && formData.travelers > availability.remaining) {
+      newErrors.travelers = availability.remaining === 0
+        ? "The hotel is fully booked for this date. Please choose another date."
+        : `Only ${availability.remaining} spot${availability.remaining === 1 ? "" : "s"} left for this date.`;
+    }
+    if (!formData.venueId) {
+      newErrors.venueId = "Please start from the venue page and click Book Now.";
     }
     if (paymentMethod === "payNow" && !paymentScreenshot) {
       newErrors.paymentScreenshot = "Payment screenshot is required for Pay Now option";
@@ -88,42 +135,45 @@ const BookingForm = () => {
 
     setIsSubmitting(true);
 
-    const formDataToSend = new FormData();
-    formDataToSend.append("name", formData.name);
-    formDataToSend.append("email", formData.email);
-    formDataToSend.append("phone", formData.phone);
-    formDataToSend.append("travelers", formData.travelers);
-    formDataToSend.append("date", formData.date);
-    formDataToSend.append("time", formData.time);
-    formDataToSend.append("venueName", formData.venueName);
-    formDataToSend.append("totalAmount", totalPrice);
-    formDataToSend.append("idImage", formData.idImage);
-    formDataToSend.append("paymentMethod", paymentMethod);
-    
-    if (paymentMethod === "payNow") {
-      formDataToSend.append("paymentScreenshot", paymentScreenshot);
-      formDataToSend.append("paymentStatus", "pending");
-    } else {
-      formDataToSend.append("paymentStatus", "unpaid");
-    }
+    const token = sessionStorage.getItem("token");
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+
+    const payload = {
+      venueId: formData.venueId,
+      contactName: formData.name.trim(),
+      contactEmail: formData.email.trim(),
+      contactPhone: formData.phone.trim(),
+      eventDate: formData.date,
+      eventTime: formData.time,
+      guestCount: formData.travelers,
+      totalAmount: totalPrice,
+      specialRequests: paymentMethod === "payNow" ? "Payment: Pay Now (screenshot provided)" : "Payment: Book Now",
+    };
 
     try {
-      const response = await axios.post("http://localhost:5003/api/bookings", formDataToSend, {
-        headers: {
-          "Content-Type": "multipart/form-data",
-          "Authorization": `Bearer ${sessionStorage.getItem('token')}`
-        },
-      });
+      let apiUrl = "/api/bookings";
+      let response;
+      try {
+        response = await axios.post(apiUrl, payload, { headers });
+      } catch (firstErr) {
+        if (firstErr.response?.status === 404 || firstErr.code === "ERR_NETWORK") {
+          apiUrl = "http://127.0.0.1:3001/api/bookings";
+          response = await axios.post(apiUrl, payload, { headers });
+        } else {
+          throw firstErr;
+        }
+      }
 
       if (response.data.success) {
         alert(
-          paymentMethod === "payNow" 
-            ? "Booking submitted! Your payment will be verified shortly." 
+          paymentMethod === "payNow"
+            ? "Booking submitted! Your payment will be verified shortly."
             : "Booking submitted successfully! Please make payment before your visit."
         );
-        navigate('/venue');
+        navigate("/venue");
       } else {
-        alert(`Booking failed: ${response.data.message}`);
+        alert(`Booking failed: ${response.data.message || "Unknown error"}`);
       }
     } catch (error) {
       handleApiError(error);
@@ -135,27 +185,25 @@ const BookingForm = () => {
   const handleApiError = (error) => {
     console.error("Booking error:", error);
     if (error.response) {
-      const { data } = error.response;
+      const { data, status } = error.response;
+      const message =
+        (data && typeof data === "object" && data.message) ||
+        (typeof data === "string" && data) ||
+        error.response.statusText ||
+        `Request failed (${status})`;
 
-      if (data.errorType === 'VALIDATION_ERROR') {
+      if (data && typeof data === "object" && data.errorType === "VALIDATION_ERROR") {
         const newErrors = {};
-        if (data.message.includes('email')) newErrors.email = "Invalid email";
-        if (data.message.includes('phone')) newErrors.phone = "Invalid phone";
-        if (data.message.includes('travelers')) newErrors.travelers = "Invalid travelers count";
-        if (data.message.includes('ID image')) newErrors.idImage = "ID image required";
-        if (data.message.includes('payment screenshot')) newErrors.paymentScreenshot = "Payment screenshot required";
-
+        if (message.includes("email")) newErrors.email = "Invalid email";
+        if (message.includes("phone")) newErrors.phone = "Invalid phone";
+        if (message.includes("travelers")) newErrors.travelers = "Invalid travelers count";
         setErrors(newErrors);
-        alert(`Validation error: ${data.message}`);
-      } else if (data.errorType === 'MONGO_VALIDATION_ERROR') {
-        alert(`Data validation failed: ${data.errors.join(', ')}`);
-      } else {
-        alert(`Booking failed: ${data.message || 'Unknown error'}`);
       }
+      alert(`Booking failed: ${message}`);
     } else if (error.request) {
-      alert("Network error - please check your connection");
+      alert("Network error - please check your connection and that the backend is running on port 3001.");
     } else {
-      alert("An unexpected error occurred");
+      alert(`Booking failed: ${error.message || "An unexpected error occurred"}`);
     }
   };
 
@@ -340,6 +388,25 @@ const BookingForm = () => {
                   />
                   {errors.travelers && <p className="text-red-500 text-sm mt-1">{errors.travelers}</p>}
                 </div>
+
+                {/* Real-time availability */}
+                {formData.venueId && formData.date && (
+                  <div className="md:col-span-2">
+                    {availabilityLoading ? (
+                      <p className="text-sm text-gray-500">Checking availability…</p>
+                    ) : availability ? (
+                      availability.remaining === 0 ? (
+                        <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-sm font-medium">
+                          The hotel is fully booked for this date. Please choose another date.
+                        </div>
+                      ) : (
+                        <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm font-medium">
+                          {availability.remaining} spot{availability.remaining === 1 ? "" : "s"} left for this date (venue capacity: {availability.capacity}).
+                        </div>
+                      )
+                    ) : null}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -504,7 +571,7 @@ const BookingForm = () => {
             <div className="border-t border-gray-200 pt-6">
               <button
                 type="submit"
-                disabled={isSubmitting}
+                disabled={isSubmitting || (availability && availability.remaining !== null && formData.travelers > availability.remaining)}
                 className="w-full bg-gradient-to-r from-[#1E40AF] to-[#10B981] text-white py-4 rounded-lg font-semibold text-lg shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
               >
                 {isSubmitting ? (
