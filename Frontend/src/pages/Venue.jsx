@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from "framer-motion";
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { SlidersHorizontal } from 'lucide-react';
 
 // Use relative URL so Vite proxy forwards to backend; fallback for when proxy isn't used
@@ -13,30 +13,39 @@ const venuesPerPage = 9;
 
 const Venue = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const cityParam = searchParams.get("city") || "";
+  const guestsParam = parseInt(searchParams.get("guests"), 10) || 0;
+  const checkInParam = searchParams.get("checkIn") || "";
+  const checkOutParam = searchParams.get("checkOut") || "";
+
   const [venues, setVenues] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [priceRange, setPriceRange] = useState([0, 500000]);
   const [showFilters, setShowFilters] = useState(false);
+  const [availabilityByVenue, setAvailabilityByVenue] = useState({});
+  const [availabilityLoading, setAvailabilityLoading] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+    const url = cityParam ? `${API_BASE}?city=${encodeURIComponent(cityParam)}` : API_BASE;
+    const urlFallback = cityParam ? `${API_FALLBACK}?city=${encodeURIComponent(cityParam)}` : API_FALLBACK;
 
     const load = async () => {
       try {
         setLoading(true);
         setError("");
-        let res = await fetch(API_BASE);
+        let res = await fetch(url);
         let data;
         try {
           data = await res.json();
         } catch {
           data = null;
         }
-        // If proxy failed or response isn't a JSON array, try direct backend URL
         if (!res.ok || !Array.isArray(data)) {
-          res = await fetch(API_FALLBACK);
+          res = await fetch(urlFallback);
           try {
             data = await res.json();
           } catch {
@@ -56,15 +65,74 @@ const Venue = () => {
 
     load();
     return () => { cancelled = true; };
-  }, []);
+  }, [cityParam]);
+
+  const venueIds = useMemo(() => venues.map((v) => v._id).join(","), [venues]);
+
+  // When we have checkIn + guests and venues are loaded, fetch availability for each venue (check-in date)
+  useEffect(() => {
+    if (!checkInParam || guestsParam < 1 || venues.length === 0) {
+      setAvailabilityByVenue({});
+      return;
+    }
+    let cancelled = false;
+    const dateStr = checkInParam.slice(0, 10);
+    setAvailabilityLoading(true);
+    const fetchAvailability = (base) =>
+      Promise.all(
+        venues.map((v) =>
+          fetch(`${base}/${v._id}/availability?date=${encodeURIComponent(dateStr)}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null)
+        )
+      );
+    fetchAvailability(API_BASE).then((results) => {
+      if (cancelled) return;
+      const allOk = results.every((r) => r && typeof r.remaining === "number");
+      if (!allOk) {
+        fetchAvailability(API_FALLBACK).then((resultsFallback) => {
+          if (cancelled) return;
+          const map = {};
+          venues.forEach((v, i) => {
+            map[v._id] = resultsFallback[i] || results[i] || null;
+          });
+          setAvailabilityByVenue(map);
+          setAvailabilityLoading(false);
+        });
+        return;
+      }
+      if (cancelled) return;
+      const map = {};
+      venues.forEach((v, i) => {
+        map[v._id] = results[i] || null;
+      });
+      setAvailabilityByVenue(map);
+      setAvailabilityLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [checkInParam, guestsParam, venueIds, venues]);
+
+  const checkInFormatted = checkInParam
+    ? new Date(checkInParam + "T12:00:00").toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
+    : "";
+
+  const hasSearchParams = checkInParam && guestsParam >= 1;
 
   const filteredVenues = useMemo(() => {
-    return venues.filter((v) => {
+    let list = venues.filter((v) => {
       const price = Number(v.pricePerDay);
       if (Number.isNaN(price)) return true;
       return price >= priceRange[0] && price <= priceRange[1];
     });
-  }, [venues, priceRange]);
+    if (hasSearchParams && Object.keys(availabilityByVenue).length > 0) {
+      list = list.filter((v) => {
+        const av = availabilityByVenue[v._id];
+        if (!av) return false;
+        return av.remaining >= guestsParam;
+      });
+    }
+    return list;
+  }, [venues, priceRange, hasSearchParams, availabilityByVenue, guestsParam]);
 
   // Calculate the index of the first and last venues on the current page
   const indexOfLastVenue = currentPage * venuesPerPage;
@@ -107,6 +175,24 @@ const Venue = () => {
             Browse through our curated collection of premium venues for your special events
           </p>
         </motion.div>
+
+        {/* Search results banner: venues with availability for X guests on date */}
+        {hasSearchParams && (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mb-6 p-4 rounded-xl bg-gradient-to-r from-[#1E40AF]/10 to-[#10B981]/10 border border-[#1E40AF]/20"
+          >
+            {availabilityLoading ? (
+              <p className="text-gray-700 font-medium">Checking availability for {guestsParam} guest{guestsParam !== 1 ? "s" : ""} on {checkInFormatted}…</p>
+            ) : (
+              <p className="text-gray-800 font-semibold">
+                Showing venues with capacity for <span className="text-[#1E40AF]">{guestsParam}</span> guest{guestsParam !== 1 ? "s" : ""} on <span className="text-[#10B981]">{checkInFormatted}</span>
+                {cityParam && <> in <span className="text-[#1E40AF]">{cityParam}</span></>}.
+              </p>
+            )}
+          </motion.div>
+        )}
 
         {/* Filter Section */}
         <div className="bg-white rounded-2xl shadow-lg border border-gray-100 p-6 mb-8">
@@ -180,7 +266,13 @@ const Venue = () => {
             <p className="text-gray-500 mt-2">Make sure backend is running and venues are approved.</p>
           </div>
         ) : currentVenues.length === 0 ? (
-          <div className="py-24 text-center text-gray-600 font-semibold">No venues found.</div>
+          <div className="py-24 text-center">
+            <p className="text-gray-600 font-semibold">
+              {hasSearchParams && !availabilityLoading
+                ? `No venues with availability for ${guestsParam} guest${guestsParam !== 1 ? "s" : ""} on ${checkInFormatted}. Try different dates or location.`
+                : "No venues found."}
+            </p>
+          </div>
         ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-8">
           {currentVenues.map((venue) => (
@@ -190,7 +282,7 @@ const Venue = () => {
               animate={{ opacity: 1, y: 0 }}
               whileHover={{ y: -8 }}
               className="bg-white rounded-2xl overflow-hidden shadow-lg hover:shadow-2xl transition-all duration-300 border border-gray-100 group cursor-pointer"
-              onClick={() => navigate(`/venue/${venue._id}`)}
+              onClick={() => navigate(`/venue/${venue._id}`, { state: hasSearchParams ? { date: checkInParam, travelers: guestsParam } : undefined })}
             >
               {/* Image */}
               <div className="relative overflow-hidden">
@@ -218,7 +310,7 @@ const Venue = () => {
                   whileTap={{ scale: 0.95 }}
                   onClick={(e) => {
                     e.stopPropagation();
-                    navigate(`/venue/${venue._id}`);
+                    navigate(`/venue/${venue._id}`, { state: hasSearchParams ? { date: checkInParam, travelers: guestsParam } : undefined });
                   }}
                   className="w-full bg-gradient-to-r from-[#1E40AF] to-[#10B981] text-white px-6 py-3 rounded-lg font-semibold shadow-lg hover:shadow-xl transition-all hover:from-[#1E3A8A] hover:to-[#059669]"
                 >

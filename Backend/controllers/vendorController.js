@@ -2,6 +2,7 @@ const VendorApplication = require("../models/VendorApplication");
 const User = require("../models/User");
 const Venue = require("../models/Venue");
 const VenueCategory = require("../models/VenueCategory");
+const Booking = require("../models/Booking");
 const path = require("path");
 const mongoose = require("mongoose");
 
@@ -108,11 +109,19 @@ const createMyVenue = async (req, res) => {
       category,
       capacity,
       pricePerDay,
-      images,
+      images: imagesRaw,
       amenities,
       contactPhone,
       contactEmail,
+      mapLink,
     } = req.body;
+
+    const normalizeUrlArray = (val) => {
+      if (Array.isArray(val)) return val.map((s) => String(s).trim()).filter(Boolean);
+      if (typeof val === "string") return val.split(",").map((s) => s.trim()).filter(Boolean);
+      return [];
+    };
+    const images = normalizeUrlArray(imagesRaw);
 
     if (!name?.trim() || !address?.trim() || !city?.trim() || !capacity || !pricePerDay) {
       return res.status(400).json({
@@ -146,10 +155,11 @@ const createMyVenue = async (req, res) => {
       vendor: vendorId,
       capacity: Number(capacity),
       pricePerDay: Number(pricePerDay),
-      images: Array.isArray(images) ? images : [],
-      amenities: Array.isArray(amenities) ? amenities : [],
+      images,
+      amenities: Array.isArray(amenities) ? amenities : (typeof amenities === "string" ? amenities.split(",").map((s) => s.trim()).filter(Boolean) : []),
       contactPhone: contactPhone || "",
       contactEmail: contactEmail || "",
+      mapLink: mapLink?.trim() || "",
       isApproved: false,
       isActive: true,
     });
@@ -184,13 +194,20 @@ const updateMyVenue = async (req, res) => {
       "amenities",
       "contactPhone",
       "contactEmail",
+      "mapLink",
     ];
+    const normalizeUrlArray = (val) => {
+      if (Array.isArray(val)) return val.map((s) => String(s).trim()).filter(Boolean);
+      if (typeof val === "string") return val.split(",").map((s) => s.trim()).filter(Boolean);
+      return [];
+    };
     const updates = {};
     for (const key of allowed) {
       if (req.body[key] !== undefined) {
         if (key === "capacity" || key === "pricePerDay") updates[key] = Number(req.body[key]);
-        else if (key === "images" || key === "amenities") updates[key] = Array.isArray(req.body[key]) ? req.body[key] : [];
-        else updates[key] = req.body[key];
+        else if (key === "images" || key === "amenities") updates[key] = normalizeUrlArray(req.body[key]);
+        else if (key === "mapLink") updates[key] = typeof req.body[key] === "string" ? req.body[key].trim() : "";
+        else updates[key] = typeof req.body[key] === "string" ? req.body[key].trim() : req.body[key];
       }
     }
     updates.updatedAt = new Date();
@@ -230,10 +247,30 @@ const deleteMyVenue = async (req, res) => {
   }
 };
 
+// GET /api/vendor/bookings - list bookings for the vendor's venues
+const getMyBookings = async (req, res) => {
+  try {
+    const vendorId = req.user?.id;
+    if (!vendorId) return res.status(401).json({ message: "Authentication required" });
+
+    const myVenueIds = await Venue.find({ vendor: vendorId }).distinct("_id");
+    const bookings = await Booking.find({ venue: { $in: myVenueIds } })
+      .populate("venue", "name")
+      .populate("user", "name email")
+      .sort({ createdAt: -1 });
+
+    res.json(bookings);
+  } catch (error) {
+    console.error("Vendor get bookings error:", error);
+    res.status(500).json({ message: "Error fetching bookings" });
+  }
+};
+
 module.exports = {
   submitApplication,
   getMyVenues,
   createMyVenue,
   updateMyVenue,
   deleteMyVenue,
+  getMyBookings,
 };

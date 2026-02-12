@@ -27,6 +27,8 @@ const venueSchema = new mongoose.Schema({
   
   contactPhone: { type: String },
   contactEmail: { type: String },
+
+  mapLink: { type: String },
   
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now },

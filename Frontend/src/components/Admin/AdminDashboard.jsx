@@ -543,6 +543,7 @@ const VenuesSection = () => {
   const [showCreate, setShowCreate] = useState(false);
   const [createError, setCreateError] = useState("");
   const [isCreating, setIsCreating] = useState(false);
+  const ADMIN_IMAGE_SLOTS = 10;
   const [createForm, setCreateForm] = useState({
     name: "",
     description: "",
@@ -551,10 +552,11 @@ const VenuesSection = () => {
     vendor: "",
     capacity: "",
     pricePerDay: "",
-    imagesCsv: "",
+    imageUrls: Array(10).fill(""),
     amenitiesCsv: "",
     contactPhone: "",
     contactEmail: "",
+    mapLink: "",
     isApproved: true,
     isActive: true,
   });
@@ -603,7 +605,7 @@ const VenuesSection = () => {
   const openCreate = () => {
     setShowCreate(true);
     setCreateError("");
-    setCreateForm((prev) => ({ ...prev, vendor: prev.vendor || "" }));
+    setCreateForm((prev) => ({ ...prev, vendor: prev.vendor || "", imageUrls: prev.imageUrls || Array(10).fill("") }));
   };
 
   const submitCreate = async (e) => {
@@ -621,9 +623,8 @@ const VenuesSection = () => {
         throw new Error("Please select a vendor. If none exist, approve a vendor application first.");
       }
 
-      const images = createForm.imagesCsv
-        .split(",")
-        .map((s) => s.trim())
+      const images = (createForm.imageUrls || [])
+        .map((s) => (s && String(s).trim()) || "")
         .filter(Boolean);
       const amenities = createForm.amenitiesCsv
         .split(",")
@@ -642,6 +643,7 @@ const VenuesSection = () => {
         amenities,
         contactPhone: createForm.contactPhone,
         contactEmail: createForm.contactEmail,
+        mapLink: (createForm.mapLink || "").trim(),
         isApproved: createForm.isApproved,
         isActive: createForm.isActive,
       };
@@ -667,10 +669,11 @@ const VenuesSection = () => {
         vendor: "",
         capacity: "",
         pricePerDay: "",
-        imagesCsv: "",
+        imageUrls: Array(10).fill(""),
         amenitiesCsv: "",
         contactPhone: "",
         contactEmail: "",
+        mapLink: "",
         isApproved: true,
         isActive: true,
       });
@@ -806,13 +809,23 @@ const VenuesSection = () => {
                 </div>
 
                 <div className="md:col-span-2">
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Images (comma separated URLs)</label>
-                  <input
-                    value={createForm.imagesCsv}
-                    onChange={(e) => setCreateForm({ ...createForm, imagesCsv: e.target.value })}
-                    className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
-                    placeholder="https://..., https://..."
-                  />
+                  <label className="block text-sm font-medium text-slate-700 mb-1">More photos (up to 10 image URLs)</label>
+                  <div className="space-y-2">
+                    {(createForm.imageUrls || Array(10).fill("")).slice(0, ADMIN_IMAGE_SLOTS).map((url, i) => (
+                      <input
+                        key={i}
+                        type="text"
+                        value={url}
+                        onChange={(e) => {
+                          const next = [...(createForm.imageUrls || Array(10).fill(""))];
+                          next[i] = e.target.value;
+                          setCreateForm({ ...createForm, imageUrls: next });
+                        }}
+                        className="w-full px-4 py-2 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none text-sm"
+                        placeholder={`Photo ${i + 1} (image URL)`}
+                      />
+                    ))}
+                  </div>
                 </div>
 
                 <div className="md:col-span-2">
@@ -840,6 +853,16 @@ const VenuesSection = () => {
                     value={createForm.contactEmail}
                     onChange={(e) => setCreateForm({ ...createForm, contactEmail: e.target.value })}
                     className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Map link (Google Maps)</label>
+                  <input
+                    type="text"
+                    value={createForm.mapLink}
+                    onChange={(e) => setCreateForm({ ...createForm, mapLink: e.target.value })}
+                    className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
+                    placeholder="Paste Google Maps link or embed URL (Share → Embed a map)"
                   />
                 </div>
 

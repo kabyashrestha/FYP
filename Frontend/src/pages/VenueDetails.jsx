@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useLocation } from "react-router-dom";
 import { FaRegClock, FaUsers, FaMapMarkerAlt, FaStar, FaWifi, FaParking, FaUtensils } from "react-icons/fa";
 
 const API_BASE = "/api/venues";
@@ -8,16 +8,39 @@ const FALLBACK_IMAGE = "https://images.unsplash.com/photo-1566073771259-6a850609
 const VenueDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  
-  const [date, setDate] = useState(new Date());
-  const [travelers, setTravelers] = useState(2);
+  const location = useLocation();
+  const searchState = location.state;
+
+  const [date, setDate] = useState(() => {
+    if (searchState?.date) {
+      const d = new Date(searchState.date);
+      return isNaN(d.getTime()) ? new Date() : d;
+    }
+    return new Date();
+  });
+  const [travelers, setTravelers] = useState(Number(searchState?.travelers) || 2);
   const [selectedTime, setSelectedTime] = useState("9:00 AM");
   const [venue, setVenue] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
+  const [availability, setAvailability] = useState(null);
+  const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const timeSlots = ["7:30 AM", "8:00 AM", "8:30 AM", "9:00 AM", "10:00 AM", "11:00 AM"];
   
+  const dateStr = date.toISOString().split("T")[0];
+  useEffect(() => {
+    if (!venue?._id) return;
+    let cancelled = false;
+    setAvailabilityLoading(true);
+    fetch(`${API_BASE}/${venue._id}/availability?date=${encodeURIComponent(dateStr)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => { if (!cancelled && data) setAvailability(data); })
+      .catch(() => setAvailability(null))
+      .finally(() => { if (!cancelled) setAvailabilityLoading(false); });
+    return () => { cancelled = true; };
+  }, [venue?._id, dateStr]);
+
   // Load venue from database
   useEffect(() => {
     let cancelled = false;
@@ -80,6 +103,7 @@ const VenueDetails = () => {
     const total = travelers * price;
     navigate("/booking", {
       state: {
+        venueId: venue._id,
         date,
         travelers,
         time: selectedTime,
@@ -102,7 +126,15 @@ const VenueDetails = () => {
     }
   };
 
-  const venueImages = Array.isArray(venue.images) && venue.images.length > 0 ? venue.images : [FALLBACK_IMAGE];
+  const venueImages = (() => {
+    const raw = venue.images;
+    if (Array.isArray(raw)) {
+      const list = raw.map((u) => (u && String(u).trim()) || null).filter(Boolean);
+      if (list.length > 0) return list;
+    }
+    if (typeof raw === "string" && raw.trim()) return [raw.trim()];
+    return [FALLBACK_IMAGE];
+  })();
   const venueAmenities = Array.isArray(venue.amenities) && venue.amenities.length > 0 ? venue.amenities : [];
 
   return (
@@ -208,7 +240,7 @@ const VenueDetails = () => {
               )}
             </div>
 
-            {/* Features */}
+            {/* What's Included */}
             <div className="bg-gradient-to-br from-gray-50 to-white p-6 rounded-2xl border border-gray-100">
               <h3 className="text-2xl font-bold text-gray-900 mb-4">What's Included</h3>
               <ul className="space-y-3 text-gray-600">
@@ -230,6 +262,93 @@ const VenueDetails = () => {
                 </li>
               </ul>
             </div>
+
+            {/* Location Map - below What's Included; uses venue map link when set */}
+            <div className="bg-white p-6 rounded-2xl border border-gray-100">
+              <h3 className="text-2xl font-bold text-gray-900 mb-2 flex items-center gap-2">
+                <FaMapMarkerAlt className="text-[#10B981]" />
+                Location
+              </h3>
+              <p className="text-gray-600 mb-4">
+                {[venue.address, venue.city].filter(Boolean).join(", ") || "Address not specified"}
+              </p>
+              {(() => {
+                const rawLink = (venue.mapLink && typeof venue.mapLink === "string") ? venue.mapLink.trim() : "";
+                const fallbackQuery = [venue.address, venue.city].filter(Boolean).join(", ") || venue.name;
+                const fallbackSrc = `https://www.google.com/maps?q=${encodeURIComponent(fallbackQuery)}&output=embed`;
+
+                function toEmbedUrl(url) {
+                  if (!url) return null;
+                  const u = url.trim();
+                  if (u.includes("/embed") || u.includes("output=embed")) return u;
+                  if (u.includes("goo.gl/maps") || u.includes("maps.app.goo.gl")) return null;
+                  if (u.startsWith("https://www.google.com/maps") || u.startsWith("https://google.com/maps")) {
+                    const atMatch = u.match(/@(-?\d+\.?\d*),(-?\d+\.?\d*),(\d+)z/);
+                    if (atMatch) {
+                      const [, lat, lng, zoom] = atMatch;
+                      return `https://www.google.com/maps?q=${lat},${lng}&z=${zoom}&output=embed`;
+                    }
+                    const sep = u.includes("?") ? "&" : "?";
+                    return u + sep + "output=embed";
+                  }
+                  return `https://www.google.com/maps?q=${encodeURIComponent(u)}&output=embed`;
+                }
+
+                const iframeSrc = toEmbedUrl(rawLink) || fallbackSrc;
+                return (
+                  <>
+                    {rawLink && (
+                      <a
+                        href={rawLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-2 text-[#1E40AF] hover:text-[#10B981] font-medium mb-3"
+                      >
+                        View on Google Maps
+                      </a>
+                    )}
+                    <div className="w-full h-80 rounded-xl overflow-hidden border border-gray-200 bg-gray-100">
+                      <iframe
+                        title="Venue location"
+                        src={iframeSrc}
+                        className="w-full h-full border-0"
+                        allowFullScreen
+                        loading="lazy"
+                        referrerPolicy="no-referrer-when-downgrade"
+                      />
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+
+            {/* More images - below map */}
+            {venueImages.length > 0 && (
+              <div className="bg-white p-6 rounded-2xl border border-gray-100">
+                <h3 className="text-2xl font-bold text-gray-900 mb-4">More images</h3>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                  {venueImages.map((url, index) => (
+                    <button
+                      key={index}
+                      type="button"
+                      onClick={() => setCurrentImageIndex(index)}
+                      className={`aspect-video rounded-xl overflow-hidden border-2 transition-all focus:outline-none focus:ring-2 focus:ring-[#1E40AF] ${
+                        currentImageIndex === index ? "border-[#1E40AF] ring-2 ring-[#1E40AF]/30" : "border-gray-200 hover:border-gray-300"
+                      }`}
+                    >
+                      <img
+                        src={url}
+                        alt={`${venue.name} ${index + 1}`}
+                        className="w-full h-full object-cover"
+                        onError={(e) => {
+                          e.target.src = FALLBACK_IMAGE;
+                        }}
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Right Column - Booking Card */}
@@ -271,6 +390,17 @@ const VenueDetails = () => {
                 />
               </div>
 
+              {availabilityLoading && <p className="text-sm text-gray-500">Checking availability…</p>}
+              {!availabilityLoading && availability && (
+                availability.remaining === 0 ? (
+                  <p className="text-sm font-medium text-rose-600 bg-rose-50 p-3 rounded-lg">The hotel is fully booked for this date.</p>
+                ) : (
+                  <p className="text-sm font-medium text-emerald-700 bg-emerald-50 p-3 rounded-lg">
+                    {availability.remaining} spot{availability.remaining === 1 ? "" : "s"} left (capacity {availability.capacity})
+                  </p>
+                )
+              )}
+
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-3 flex items-center gap-2">
                   <FaRegClock className="text-[#1E40AF]" /> Select Time
@@ -300,8 +430,15 @@ const VenueDetails = () => {
                   </span>
                 </div>
                 <button 
-                  onClick={handleBookNow} 
-                  className="w-full bg-gradient-to-r from-[#1E40AF] to-[#10B981] text-white hover:from-[#1E3A8A] hover:to-[#059669] shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition-all py-6 text-lg font-semibold rounded-lg"
+                  onClick={() => {
+                    if (availability && availability.remaining !== null && (availability.remaining === 0 || travelers > availability.remaining)) {
+                      alert("The hotel is fully booked for this date. Please choose another date.");
+                      return;
+                    }
+                    handleBookNow();
+                  }}
+                  disabled={availability && availability.remaining !== null && (availability.remaining === 0 || travelers > availability.remaining)}
+                  className="w-full bg-gradient-to-r from-[#1E40AF] to-[#10B981] text-white hover:from-[#1E3A8A] hover:to-[#059669] shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition-all py-6 text-lg font-semibold rounded-lg disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
                 >
                   Book Now
                 </button>

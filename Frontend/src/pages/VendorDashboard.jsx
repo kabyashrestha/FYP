@@ -7,6 +7,7 @@ import {
   FaTrash,
   FaHome,
   FaSignOutAlt,
+  FaCalendarCheck,
 } from "react-icons/fa";
 
 const API_VENDOR = "http://127.0.0.1:3001/api/vendor";
@@ -15,13 +16,17 @@ const API_VENUES = "http://127.0.0.1:3001/api/venues";
 const getToken = () => sessionStorage.getItem("token");
 
 const VendorDashboard = () => {
+  const [activeTab, setActiveTab] = useState("venues");
   const [venues, setVenues] = useState([]);
+  const [bookings, setBookings] = useState([]);
+  const [loadingBookings, setLoadingBookings] = useState(false);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editingVenue, setEditingVenue] = useState(null);
   const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const IMAGE_SLOTS = 10;
   const [form, setForm] = useState({
     name: "",
     description: "",
@@ -30,10 +35,11 @@ const VendorDashboard = () => {
     category: "",
     capacity: "",
     pricePerDay: "",
-    imagesCsv: "",
+    imageUrls: Array(10).fill(""),
     amenitiesCsv: "",
     contactPhone: "",
     contactEmail: "",
+    mapLink: "",
   });
   const navigate = useNavigate();
   const user = JSON.parse(sessionStorage.getItem("user") || "{}");
@@ -42,6 +48,26 @@ const VendorDashboard = () => {
     fetchVenues();
     fetchCategories();
   }, []);
+
+  useEffect(() => {
+    if (activeTab === "bookings") fetchBookings();
+  }, [activeTab]);
+
+  const fetchBookings = async () => {
+    setLoadingBookings(true);
+    try {
+      const res = await fetch(`${API_VENDOR}/bookings`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+      });
+      if (res.ok) setBookings(await res.json());
+      else setBookings([]);
+    } catch (e) {
+      console.error(e);
+      setBookings([]);
+    } finally {
+      setLoadingBookings(false);
+    }
+  };
 
   const fetchVenues = async () => {
     try {
@@ -84,10 +110,11 @@ const VendorDashboard = () => {
       category: "",
       capacity: "",
       pricePerDay: "",
-      imagesCsv: "",
+      imageUrls: Array(10).fill(""),
       amenitiesCsv: "",
       contactPhone: "",
       contactEmail: "",
+      mapLink: "",
     });
     setFormError("");
     setShowForm(true);
@@ -95,6 +122,8 @@ const VendorDashboard = () => {
 
   const openEdit = (venue) => {
     setEditingVenue(venue);
+    const existingImages = Array.isArray(venue.images) ? venue.images : [];
+    const imageUrls = [...existingImages, ...Array(10).fill("")].slice(0, 10);
     setForm({
       name: venue.name || "",
       description: venue.description || "",
@@ -103,10 +132,11 @@ const VendorDashboard = () => {
       category: venue.category?._id || venue.category || "",
       capacity: venue.capacity?.toString() || "",
       pricePerDay: venue.pricePerDay?.toString() || "",
-      imagesCsv: Array.isArray(venue.images) ? venue.images.join(", ") : "",
+      imageUrls,
       amenitiesCsv: Array.isArray(venue.amenities) ? venue.amenities.join(", ") : "",
       contactPhone: venue.contactPhone || "",
       contactEmail: venue.contactEmail || "",
+      mapLink: venue.mapLink || "",
     });
     setFormError("");
     setShowForm(true);
@@ -119,9 +149,8 @@ const VendorDashboard = () => {
   };
 
   const buildPayload = () => {
-    const images = form.imagesCsv
-      .split(",")
-      .map((s) => s.trim())
+    const images = (form.imageUrls || [])
+      .map((s) => (s && String(s).trim()) || "")
       .filter(Boolean);
     const amenities = form.amenitiesCsv
       .split(",")
@@ -139,6 +168,7 @@ const VendorDashboard = () => {
       amenities,
       contactPhone: form.contactPhone.trim(),
       contactEmail: form.contactEmail.trim(),
+      mapLink: form.mapLink?.trim() || "",
     };
   };
 
@@ -232,6 +262,26 @@ const VendorDashboard = () => {
             </div>
           </div>
         </div>
+        <nav className="px-4 space-y-1">
+          <button
+            onClick={() => setActiveTab("venues")}
+            className={`w-full flex items-center space-x-3 px-4 py-3 rounded-xl transition-all ${
+              activeTab === "venues" ? "bg-emerald-500/20 text-emerald-400" : "text-slate-400 hover:bg-slate-700/50 hover:text-white"
+            }`}
+          >
+            <FaBuilding size={18} />
+            <span>My Venues</span>
+          </button>
+          <button
+            onClick={() => setActiveTab("bookings")}
+            className={`w-full flex items-center space-x-3 px-4 py-3 rounded-xl transition-all ${
+              activeTab === "bookings" ? "bg-emerald-500/20 text-emerald-400" : "text-slate-400 hover:bg-slate-700/50 hover:text-white"
+            }`}
+          >
+            <FaCalendarCheck size={18} />
+            <span>Bookings</span>
+          </button>
+        </nav>
         <div className="absolute bottom-0 w-full p-4 border-t border-slate-700">
           <div className="px-4 py-3 mb-2 bg-slate-700/30 rounded-xl">
             <p className="text-sm text-slate-400">Logged in as</p>
@@ -256,6 +306,61 @@ const VendorDashboard = () => {
 
       <main className="flex-1 ml-64 p-8">
         <div className="max-w-6xl mx-auto">
+          {activeTab === "bookings" && (
+            <div className="mb-8">
+              <h1 className="text-3xl font-bold text-slate-800">Bookings</h1>
+              <p className="text-slate-500 mt-1">Bookings for your venues</p>
+            </div>
+          )}
+          {activeTab === "bookings" ? (
+            loadingBookings ? (
+              <div className="flex justify-center py-16">
+                <div className="w-10 h-10 border-2 border-slate-300 border-t-slate-700 rounded-full animate-spin" />
+              </div>
+            ) : (
+              <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+                {bookings.length === 0 ? (
+                  <div className="p-12 text-center text-slate-500">No bookings yet for your venues.</div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full">
+                      <thead className="bg-slate-50 border-b border-slate-100">
+                        <tr>
+                          {["Venue", "Customer", "Event Date", "Guests", "Amount", "Status"].map((h) => (
+                            <th key={h} className="px-6 py-4 text-left text-sm font-semibold text-slate-600">{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {bookings.map((b) => (
+                          <tr key={b._id} className="hover:bg-slate-50">
+                            <td className="px-6 py-4 font-medium text-slate-800">{b.venue?.name || "—"}</td>
+                            <td className="px-6 py-4">
+                              <p className="text-slate-800">{b.contactName}</p>
+                              <p className="text-sm text-slate-500">{b.contactEmail || b.user?.email || "—"}</p>
+                            </td>
+                            <td className="px-6 py-4 text-slate-600">{new Date(b.eventDate).toLocaleDateString()}</td>
+                            <td className="px-6 py-4 text-slate-600">{b.guestCount ?? "—"}</td>
+                            <td className="px-6 py-4 font-bold text-emerald-600">Rs. {Number(b.totalAmount || 0).toLocaleString()}</td>
+                            <td className="px-6 py-4">
+                              <span className={`px-2 py-1 rounded-lg text-xs font-semibold ${
+                                b.status === "confirmed" ? "bg-emerald-100 text-emerald-700" :
+                                b.status === "completed" ? "bg-blue-100 text-blue-700" :
+                                b.status === "cancelled" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"
+                              }`}>
+                                {b.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )
+          ) : (
+          <>
           <div className="mb-8 flex items-center justify-between">
             <div>
               <h1 className="text-3xl font-bold text-slate-800">My Venues</h1>
@@ -322,6 +427,8 @@ const VendorDashboard = () => {
                 </div>
               ))}
             </div>
+          )}
+          </>
           )}
         </div>
       </main>
@@ -423,13 +530,23 @@ const VendorDashboard = () => {
                   />
                 </div>
                 <div className="md:col-span-2">
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Images (comma-separated URLs)</label>
-                  <input
-                    value={form.imagesCsv}
-                    onChange={(e) => setForm({ ...form, imagesCsv: e.target.value })}
-                    className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
-                    placeholder="https://..., https://..."
-                  />
+                  <label className="block text-sm font-medium text-slate-700 mb-1">More photos (up to 10 image URLs)</label>
+                  <div className="space-y-2">
+                    {(form.imageUrls || Array(10).fill("")).slice(0, IMAGE_SLOTS).map((url, i) => (
+                      <input
+                        key={i}
+                        type="text"
+                        value={url}
+                        onChange={(e) => {
+                          const next = [...(form.imageUrls || Array(10).fill(""))];
+                          next[i] = e.target.value;
+                          setForm({ ...form, imageUrls: next });
+                        }}
+                        className="w-full px-4 py-2 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none text-sm"
+                        placeholder={`Photo ${i + 1} (image URL)`}
+                      />
+                    ))}
+                  </div>
                 </div>
                 <div className="md:col-span-2">
                   <label className="block text-sm font-medium text-slate-700 mb-1">Amenities (comma-separated)</label>
@@ -455,6 +572,16 @@ const VendorDashboard = () => {
                     value={form.contactEmail}
                     onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
                     className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Map link (Google Maps)</label>
+                  <input
+                    type="text"
+                    value={form.mapLink}
+                    onChange={(e) => setForm({ ...form, mapLink: e.target.value })}
+                    className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
+                    placeholder="Paste Google Maps link or embed URL (Share → Embed a map)"
                   />
                 </div>
               </div>

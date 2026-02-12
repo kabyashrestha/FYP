@@ -7,6 +7,7 @@ const authRoutes = require("./routes/authRoutes");
 const adminRoutes = require("./routes/adminRoutes");
 const venueRoutes = require("./routes/venueRoutes");
 const vendorRoutes = require("./routes/vendorRoutes");
+const bookingRoutes = require("./routes/bookingRoutes");
 const { register, login } = require("./controllers/authController");
 
 const app = express();
@@ -48,6 +49,9 @@ app.use("/api/venues", venueRoutes);
 
 // Vendor routes (JWT required): apply
 app.use("/api/vendor", vendorRoutes);
+
+// Public booking (create) - optional auth
+app.use("/api/bookings", bookingRoutes);
 
 // Admin API routes (protected)
 //This line connect all the admin endpoints to the adminRoutes file

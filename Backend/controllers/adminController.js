@@ -9,13 +9,13 @@ const mongoose = require("mongoose");
 // ==================== DASHBOARD STATS ====================
 const getDashboardStats = async (req, res) => {
   try {
-    // Count all non-admin, non-vendor users as "users" (backwards compatible with old data)
-    const [totalUsers, totalVendors, totalVenues, totalBookings, pendingVerifications, activeVenues] = await Promise.all([
+    // Count all non-admin, non-vendor users as "users"; pending = vendor applications awaiting review
+    const [totalUsers, totalVendors, totalVenues, totalBookings, pendingVendorApplications, activeVenues] = await Promise.all([
       User.countDocuments({ role: { $nin: ["admin", "vendor"] } }),
       User.countDocuments({ role: "vendor" }),
       Venue.countDocuments(),
       Booking.countDocuments(),
-      User.countDocuments({ role: "vendor", "vendorInfo.verificationStatus": "pending" }),
+      VendorApplication.countDocuments({ status: "pending" }),
       Venue.countDocuments({ isActive: true, isApproved: true })
     ]);
 
@@ -35,7 +35,7 @@ const getDashboardStats = async (req, res) => {
       totalVendors,
       totalVenues,
       totalBookings,
-      pendingVerifications,
+      pendingVerifications: pendingVendorApplications,
       activeVenues,
       totalRevenue,
       recentBookings
@@ -376,6 +376,7 @@ const createVenue = async (req, res) => {
       amenities,
       contactPhone,
       contactEmail,
+      mapLink,
       isApproved,
       isActive,
     } = req.body;
@@ -428,7 +429,7 @@ const createVenue = async (req, res) => {
       amenities: Array.isArray(amenities) ? amenities : [],
       contactPhone: contactPhone || "",
       contactEmail: contactEmail || "",
-      // Admin-created venues always show on public venue page
+      mapLink: mapLink?.trim() || "",
       isApproved: true,
       isActive: true,
     });

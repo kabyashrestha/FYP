@@ -8,6 +8,7 @@ const {
   createMyVenue,
   updateMyVenue,
   deleteMyVenue,
+  getMyBookings,
 } = require("../controllers/vendorController");
 
 const router = express.Router();
@@ -27,6 +28,7 @@ router.post(
 
 // Vendor-only routes (require role vendor)
 router.get("/venues", vendorMiddleware, getMyVenues);
+router.get("/bookings", vendorMiddleware, getMyBookings);
 router.post("/venues", vendorMiddleware, createMyVenue);
 router.patch("/venues/:venueId", vendorMiddleware, updateMyVenue);
 router.delete("/venues/:venueId", vendorMiddleware, deleteMyVenue);

@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { MapPin, Users, Calendar, Search } from "lucide-react";
 import { Swiper, SwiperSlide } from "swiper/react";
 import { Autoplay, Pagination, Navigation } from "swiper/modules";
@@ -50,10 +51,25 @@ const ImageGrid = ({ images }) => {
 
 /* ---------- Home Page ---------- */
 const HomePage = () => {
+  const navigate = useNavigate();
+  const today = new Date().toISOString().slice(0, 10);
   const [location, setLocation] = useState("Kathmandu");
-  const [guests, setGuests] = useState("2 Persons");
-  const [checkIn, setCheckIn] = useState("24 July 2025");
-  const [checkOut, setCheckOut] = useState("28 July 2025");
+  const [guests, setGuests] = useState(2);
+  const [checkIn, setCheckIn] = useState(today);
+  const [checkOut, setCheckOut] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 4);
+    return d.toISOString().slice(0, 10);
+  });
+
+  const handleSearch = () => {
+    const params = new URLSearchParams();
+    if (location?.trim()) params.set("city", location.trim());
+    if (guests >= 1) params.set("guests", String(guests));
+    if (checkIn) params.set("checkIn", checkIn);
+    if (checkOut) params.set("checkOut", checkOut);
+    navigate(`/venue?${params.toString()}`);
+  };
 
   const popularVenues = [
     {
@@ -108,7 +124,11 @@ const HomePage = () => {
             </p>
 
             <div className="flex gap-4 mt-8">
-              <button className="bg-gradient-to-r from-[#1E40AF] to-[#2563EB] text-white px-8 py-4 rounded-lg font-semibold shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition-all">
+              <button
+                type="button"
+                onClick={() => navigate("/venue")}
+                className="bg-gradient-to-r from-[#1E40AF] to-[#2563EB] text-white px-8 py-4 rounded-lg font-semibold shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition-all"
+              >
                 Explore Venues
               </button>
               <button className="border-2 border-[#1E40AF] text-[#1E40AF] px-8 py-4 rounded-lg font-semibold hover:bg-[#1E40AF] hover:text-white transition-all">
@@ -147,8 +167,10 @@ const HomePage = () => {
                 <Users size={16} className="text-[#10B981]" /> Guests
               </label>
               <input
+                type="number"
+                min={1}
                 value={guests}
-                onChange={(e) => setGuests(e.target.value)}
+                onChange={(e) => setGuests(Math.max(1, parseInt(e.target.value, 10) || 1))}
                 className="w-full text-lg font-semibold outline-none border-b-2 border-gray-200 focus:border-[#1E40AF] transition-colors pb-2"
                 placeholder="Number of guests"
               />
@@ -159,10 +181,11 @@ const HomePage = () => {
                 <Calendar size={16} className="text-[#10B981]" /> Check-in
               </label>
               <input
+                type="date"
                 value={checkIn}
                 onChange={(e) => setCheckIn(e.target.value)}
+                min={today}
                 className="w-full text-lg font-semibold outline-none border-b-2 border-gray-200 focus:border-[#1E40AF] transition-colors pb-2"
-                placeholder="Check-in date"
               />
             </div>
 
@@ -171,14 +194,19 @@ const HomePage = () => {
                 <Calendar size={16} className="text-[#10B981]" /> Check-out
               </label>
               <input
+                type="date"
                 value={checkOut}
                 onChange={(e) => setCheckOut(e.target.value)}
+                min={checkIn || today}
                 className="w-full text-lg font-semibold outline-none border-b-2 border-gray-200 focus:border-[#1E40AF] transition-colors pb-2"
-                placeholder="Check-out date"
               />
             </div>
 
-            <button className="bg-gradient-to-r from-[#1E40AF] to-[#10B981] text-white py-4 rounded-xl font-semibold flex items-center justify-center gap-2 hover:from-[#1E3A8A] hover:to-[#059669] transition-all shadow-lg hover:shadow-xl transform hover:-translate-y-0.5">
+            <button
+              onClick={handleSearch}
+              type="button"
+              className="bg-gradient-to-r from-[#1E40AF] to-[#10B981] text-white py-4 rounded-xl font-semibold flex items-center justify-center gap-2 hover:from-[#1E3A8A] hover:to-[#059669] transition-all shadow-lg hover:shadow-xl transform hover:-translate-y-0.5"
+            >
               <Search size={18} /> Search
             </button>
           </div>
