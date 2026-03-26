@@ -3,8 +3,10 @@ import { useNavigate } from "react-router-dom";
 import {
   FaUsers, FaStore, FaBuilding, FaCalendarCheck, FaClock, FaChartLine,
   FaTags, FaSignOutAlt, FaCheck, FaTimes, FaBan, FaTrash, FaEdit,
-  FaPlus, FaHome, FaChartBar, FaRupeeSign, FaEye
+  FaPlus, FaHome, FaChartBar, FaRupeeSign, FaEye, FaEnvelopeOpenText
 } from "react-icons/fa";
+import { FaComments } from "react-icons/fa";
+import LiveChatPanel from "../LiveChat/LiveChatPanel";
 
 const API_URL = "http://127.0.0.1:3001/api/admin";
 
@@ -52,6 +54,8 @@ const AdminDashboard = () => {
     { id: "venues", label: "Venues", icon: FaBuilding },
     { id: "categories", label: "Categories", icon: FaTags },
     { id: "bookings", label: "Bookings", icon: FaCalendarCheck },
+    { id: "messages", label: "Messages", icon: FaComments },
+    { id: "contact-messages", label: "Contact Us", icon: FaEnvelopeOpenText },
     { id: "reports", label: "Reports", icon: FaChartBar },
   ];
 
@@ -120,9 +124,108 @@ const AdminDashboard = () => {
           {activeTab === "venues" && <VenuesSection />}
           {activeTab === "categories" && <CategoriesSection />}
           {activeTab === "bookings" && <BookingsSection />}
+          {activeTab === "messages" && <AdminMessagesPanel currentUser={user} />}
+          {activeTab === "contact-messages" && <ContactMessagesSection />}
           {activeTab === "reports" && <ReportsSection />}
         </div>
       </main>
+    </div>
+  );
+};
+
+// ==================== ADMIN MESSAGES (LIVE CHAT) ====================
+const AdminMessagesPanel = ({ currentUser }) => {
+  // Same API as global support widget (SupportThread / SupportMessage)
+  const API_SUPPORT = "/api/support";
+  const getToken = () => sessionStorage.getItem("token");
+
+  const [threads, setThreads] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedThreadId, setSelectedThreadId] = useState(null);
+
+  const fetchThreads = async (silent = false) => {
+    try {
+      if (!silent) setLoading(true);
+      const res = await fetch(`${API_SUPPORT}/threads`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.message || "Failed to load chat threads");
+
+      const list = Array.isArray(data?.threads) ? data.threads : [];
+      setThreads(list);
+
+      setSelectedThreadId((prev) => {
+        if (list.length === 0) return null;
+        if (prev && list.some((th) => String(th._id) === String(prev))) return prev;
+        return list[0]._id;
+      });
+    } catch (e) {
+      console.error("fetchThreads error:", e);
+      setThreads([]);
+      setSelectedThreadId(null);
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchThreads(false);
+    const t = setInterval(() => fetchThreads(true), 8000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="lg:col-span-1 bg-white rounded-2xl shadow-sm border border-slate-100 p-4">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="font-bold text-slate-800">Support threads</h2>
+          <span className="text-xs text-slate-500">{threads.length} total</span>
+        </div>
+
+        {loading ? (
+          <div className="py-6 text-center text-slate-500 text-sm">Loading…</div>
+        ) : threads.length === 0 ? (
+          <div className="py-6 text-center text-slate-500 text-sm">
+            No support conversations yet. When users open the support chat and send a message, it will show here.
+          </div>
+        ) : (
+          <div className="space-y-2 max-h-[520px] overflow-y-auto pr-1">
+            {threads.map((t) => {
+              const active = String(t._id) === String(selectedThreadId);
+              const buyerName = t?.user?.name || t?.user?.email || "User";
+              const preview = t?.latestMessage?.text || "No messages yet";
+              return (
+                <button
+                  key={t._id}
+                  type="button"
+                  onClick={() => setSelectedThreadId(t._id)}
+                  className={`w-full text-left p-3 rounded-xl border transition-colors ${
+                    active
+                      ? "border-emerald-500 bg-emerald-50"
+                      : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"
+                  }`}
+                >
+                  <div className="font-semibold text-slate-800">Support</div>
+                  <div className="text-sm text-slate-500">{buyerName}</div>
+                  <div className="mt-1 text-sm text-slate-600 truncate">{preview}</div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="lg:col-span-2">
+        {selectedThreadId ? (
+          <LiveChatPanel threadId={selectedThreadId} currentUser={currentUser} variant="support" />
+        ) : (
+          <div className="bg-white rounded-2xl border border-slate-100 p-6 text-slate-600">
+            Select a chat thread to start messaging.
+          </div>
+        )}
+      </div>
     </div>
   );
 };
@@ -1097,14 +1200,14 @@ const BookingsSection = () => {
         <table className="w-full">
           <thead className="bg-slate-50 border-b border-slate-100">
             <tr>
-              {["Venue", "Customer", "Event Date", "Guests", "Amount", "Status", "Actions"].map(h => (
+              {["Venue", "Customer", "Event Date", "Guests", "Menu", "Food Cost", "Amount", "Status", "Actions"].map(h => (
                 <th key={h} className="px-6 py-4 text-left text-sm font-semibold text-slate-600">{h}</th>
               ))}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {bookings.length === 0 ? (
-              <tr><td colSpan="7" className="px-6 py-12 text-center text-slate-500">No bookings found</td></tr>
+              <tr><td colSpan="9" className="px-6 py-12 text-center text-slate-500">No bookings found</td></tr>
             ) : bookings.map((booking) => (
               <tr key={booking._id} className="hover:bg-slate-50 transition-colors">
                 <td className="px-6 py-4 font-medium text-slate-800">{booking.venue?.name || "—"}</td>
@@ -1113,7 +1216,9 @@ const BookingsSection = () => {
                   <p className="text-sm text-slate-500">{booking.user?.email}</p>
                 </td>
                 <td className="px-6 py-4 text-slate-600">{new Date(booking.eventDate).toLocaleDateString()}</td>
-                <td className="px-6 py-4 text-slate-600">{booking.guestCount || "—"}</td>
+                <td className="px-6 py-4 text-slate-600">{booking.guestCount ?? "—"}</td>
+                <td className="px-6 py-4 text-slate-600">{booking.selectedMenu || "—"}</td>
+                <td className="px-6 py-4 text-slate-600">{booking.totalFoodCost != null ? `Rs. ${Number(booking.totalFoodCost).toLocaleString()}` : "—"}</td>
                 <td className="px-6 py-4 font-bold text-emerald-600">Rs. {booking.totalAmount?.toLocaleString()}</td>
                 <td className="px-6 py-4"><StatusBadge status={booking.status} /></td>
                 <td className="px-6 py-4">
@@ -1219,6 +1324,82 @@ const ReportsSection = () => {
             )) || <p className="text-slate-500">No data</p>}
           </div>
         </div>
+      </div>
+    </div>
+  );
+};
+
+// ==================== CONTACT MESSAGES SECTION ====================
+const ContactMessagesSection = () => {
+  const [messages, setMessages] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const getToken = () => sessionStorage.getItem("token");
+
+  useEffect(() => { fetchMessages(); }, []);
+
+  const fetchMessages = async () => {
+    try {
+      const res = await fetch(`${API_URL}/contact-messages`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+      });
+      if (res.ok) setMessages(await res.json());
+    } catch (error) {
+      console.error("Error fetching contact messages:", error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (loading) return <LoadingSpinner />;
+
+  return (
+    <div>
+      <div className="mb-8">
+        <h1 className="text-3xl font-bold text-slate-800">Contact Us Messages</h1>
+        <p className="text-slate-500 mt-1">Messages submitted from the Contact Us page</p>
+      </div>
+
+      <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+        <table className="w-full">
+          <thead className="bg-slate-50 border-b border-slate-100">
+            <tr>
+              {["Name", "Email", "Message", "Received"].map((h) => (
+                <th key={h} className="px-6 py-4 text-left text-sm font-semibold text-slate-600">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {messages.length === 0 ? (
+              <tr>
+                <td colSpan="4" className="px-6 py-12 text-center text-slate-500">
+                  No contact messages yet
+                </td>
+              </tr>
+            ) : (
+              messages.map((msg) => (
+                <tr key={msg._id} className="hover:bg-slate-50 transition-colors">
+                  <td className="px-6 py-4">
+                    <div className="flex items-center">
+                      <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-teal-500 rounded-full flex items-center justify-center text-white font-bold">
+                        {msg.name?.charAt(0).toUpperCase()}
+                      </div>
+                      <span className="ml-3 font-medium text-slate-800">{msg.name}</span>
+                    </div>
+                  </td>
+                  <td className="px-6 py-4 text-slate-600">{msg.email}</td>
+                  <td className="px-6 py-4 text-slate-600 max-w-md">
+                    <p className="line-clamp-3 whitespace-pre-wrap">{msg.message}</p>
+                  </td>
+                  <td className="px-6 py-4 text-slate-500 text-sm whitespace-nowrap">
+                    {new Date(msg.createdAt).toLocaleString()}
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
       </div>
     </div>
   );

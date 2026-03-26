@@ -1,21 +1,28 @@
 import React from 'react';
 import { FaStar, FaMapMarkerAlt, FaHeadset } from 'react-icons/fa';
 
-const Logo = "https://images.unsplash.com/photo-1519167758481-83f29da8c1b8?w=800&h=600&fit=crop";
+const fallbackImage = "https://images.unsplash.com/photo-1519167758481-83f29da8c1b8?w=800&h=600&fit=crop";
+const logoImage = "/lumina-logo.png";
 
 const AboutUs = () => {
   return (
     <div className="min-h-screen font-sans text-gray-900 bg-white">
       {/* Main Section */}
       <div className="flex flex-col md:flex-row bg-gradient-to-br from-gray-50 to-white">
-        {/* Left - Image with background blocks */}
+        {/* Left - Image grid */}
         <div className="relative md:w-1/2 h-[300px] md:h-[600px] bg-gradient-to-br from-[#1E40AF] to-[#10B981] flex justify-center items-center">
           <div className="absolute inset-0 bg-gradient-to-br from-[#1E40AF]/20 to-[#10B981]/20 z-0" />
-          <img
-            src={Logo}
-            alt="Lumina planning"
-            className="z-10 w-[60%] h-auto object-cover rounded-2xl shadow-2xl"
-          />
+          <div className="z-10 grid grid-cols-1 gap-4 w-[70%]">
+            <img
+              src={logoImage}
+              alt="Lumina logo"
+              className="w-full h-auto object-cover rounded-2xl shadow-2xl bg-white"
+              onError={(e) => {
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = fallbackImage;
+              }}
+            />
+          </div>
         </div>
 
         {/* Right - About Text */}
@@ -66,24 +73,24 @@ const AboutUs = () => {
           <div className="w-24 h-1 bg-gradient-to-r from-[#1E40AF] to-[#10B981] mx-auto mb-12"></div>
           <div className="grid md:grid-cols-3 gap-8">
             <div className="p-8 bg-white rounded-2xl shadow-lg hover:shadow-2xl transition-all border border-gray-100 group">
-              <div className="w-16 h-16 bg-gradient-to-br from-[#1E40AF] to-[#2563EB] rounded-xl flex items-center justify-center mx-auto mb-6 group-hover:scale-110 transition-transform">
-                <FaMapMarkerAlt className="text-3xl text-white" />
+              <div className="w-16 h-16 bg-black rounded-xl flex items-center justify-center mx-auto mb-6 group-hover:scale-110 transition-transform">
+                <FaMapMarkerAlt className="text-3xl !text-white" />
               </div>
               <h3 className="text-xl font-bold mb-3 text-gray-900">Location-Based Search</h3>
               <p className="text-gray-600">Find venues near you or any desired destination with just a few clicks.</p>
             </div>
 
             <div className="p-8 bg-white rounded-2xl shadow-lg hover:shadow-2xl transition-all border border-gray-100 group">
-              <div className="w-16 h-16 bg-gradient-to-br from-[#10B981] to-[#14B8A6] rounded-xl flex items-center justify-center mx-auto mb-6 group-hover:scale-110 transition-transform">
-                <FaStar className="text-3xl text-white" />
+              <div className="w-16 h-16 bg-black rounded-xl flex items-center justify-center mx-auto mb-6 group-hover:scale-110 transition-transform">
+                <FaStar className="text-3xl !text-white" />
               </div>
               <h3 className="text-xl font-bold mb-3 text-gray-900">Trusted Reviews</h3>
               <p className="text-gray-600">Genuine feedback from real users helps you make confident decisions.</p>
             </div>
 
             <div className="p-8 bg-white rounded-2xl shadow-lg hover:shadow-2xl transition-all border border-gray-100 group">
-              <div className="w-16 h-16 bg-gradient-to-br from-[#14B8A6] to-[#10B981] rounded-xl flex items-center justify-center mx-auto mb-6 group-hover:scale-110 transition-transform">
-                <FaHeadset className="text-3xl text-white" />
+              <div className="w-16 h-16 bg-black rounded-xl flex items-center justify-center mx-auto mb-6 group-hover:scale-110 transition-transform">
+                <FaHeadset className="text-3xl !text-white" />
               </div>
               <h3 className="text-xl font-bold mb-3 text-gray-900">24/7 Support</h3>
               <p className="text-gray-600">Our dedicated team is here for you anytime, anywhere.</p>

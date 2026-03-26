@@ -3,7 +3,18 @@ import { useNavigate, useParams, useLocation } from "react-router-dom";
 import { FaRegClock, FaUsers, FaMapMarkerAlt, FaStar, FaWifi, FaParking, FaUtensils } from "react-icons/fa";
 
 const API_BASE = "/api/venues";
-const FALLBACK_IMAGE = "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=1200&h=800&fit=crop";
+const FALLBACK_IMAGE = "/lumina-logo.png";
+const BACKEND_BASE = "http://127.0.0.1:3001";
+
+function resolveVenueImage(imageValue) {
+  const raw = typeof imageValue === "string" ? imageValue.trim() : "";
+  if (!raw) return "";
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (/^data:image\//i.test(raw)) return raw;
+  if (raw.startsWith("/uploads/")) return `${BACKEND_BASE}${raw}`;
+  if (raw.startsWith("uploads/")) return `${BACKEND_BASE}/${raw}`;
+  return raw;
+}
 
 const VenueDetails = () => {
   const { id } = useParams();
@@ -19,15 +30,51 @@ const VenueDetails = () => {
     return new Date();
   });
   const [travelers, setTravelers] = useState(Number(searchState?.travelers) || 2);
-  const [selectedTime, setSelectedTime] = useState("9:00 AM");
+  const [checkInTime, setCheckInTime] = useState("9:00 AM");
+  const [checkOutTime, setCheckOutTime] = useState("11:00 AM");
   const [venue, setVenue] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [availability, setAvailability] = useState(null);
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
-  const timeSlots = ["7:30 AM", "8:00 AM", "8:30 AM", "9:00 AM", "10:00 AM", "11:00 AM"];
-  
+  const [selectedMenu, setSelectedMenu] = useState(null);
+  const [menuGuests, setMenuGuests] = useState(1);
+  const timeSlots = ["7:30 AM", "8:00 AM", "8:30 AM", "9:00 AM", "10:00 AM", "11:00 AM", "12:00 PM", "2:00 PM", "4:00 PM", "6:00 PM"];
+  const timeSlotIndex = (t) => timeSlots.indexOf(t);
+  const isCheckOutValid = timeSlotIndex(checkOutTime) >= timeSlotIndex(checkInTime);
+  const setCheckIn = (time) => {
+    setCheckInTime(time);
+    if (timeSlotIndex(checkOutTime) < timeSlotIndex(time)) setCheckOutTime(time);
+  };
+  const setCheckOut = (time) => {
+    if (timeSlotIndex(time) >= timeSlotIndex(checkInTime)) setCheckOutTime(time);
+  };
+
+  const venueMenus = Array.isArray(venue?.menu) ? venue.menu.filter((m) => m && m.menuName) : [];
+  const totalFoodCost = selectedMenu && menuGuests >= 0 ? (Number(selectedMenu.menuPrice) || 0) * Math.max(0, menuGuests) : 0;
+  const venueTotal = (Number(venue?.pricePerDay) || 0) * travelers;
+  const grandTotal = venueTotal + totalFoodCost;
+
+  const [reviews, setReviews] = useState([]);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [averageRating, setAverageRating] = useState(0);
+  const [totalReviews, setTotalReviews] = useState(0);
+  const [reviewRating, setReviewRating] = useState(0);
+  const [hoverRating, setHoverRating] = useState(0);
+  const [reviewText, setReviewText] = useState("");
+  const [reviewerName, setReviewerName] = useState("");
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [reviewError, setReviewError] = useState("");
+  const loggedInUser = (() => {
+    try {
+      const raw = sessionStorage.getItem("user");
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) {
+      return null;
+    }
+  })();
+
   const dateStr = date.toISOString().split("T")[0];
   useEffect(() => {
     if (!venue?._id) return;
@@ -67,7 +114,75 @@ const VenueDetails = () => {
     if (id) load();
     return () => { cancelled = true; };
   }, [id]);
-  
+
+  useEffect(() => {
+    if (!venue?._id) return;
+    let cancelled = false;
+    setReviewsLoading(true);
+    fetch(`${API_BASE}/${venue._id}/reviews`)
+      .then((r) => (r.ok ? r.json() : { reviews: [], averageRating: 0, totalReviews: 0 }))
+      .then((data) => {
+        if (!cancelled) {
+          setReviews(data.reviews || []);
+          setAverageRating(data.averageRating ?? 0);
+          setTotalReviews(data.totalReviews ?? 0);
+        }
+      })
+      .catch(() => { if (!cancelled) setReviews([]); })
+      .finally(() => { if (!cancelled) setReviewsLoading(false); });
+    return () => { cancelled = true; };
+  }, [venue?._id]);
+
+  const handleSubmitReview = async (e) => {
+    e.preventDefault();
+    setReviewError("");
+    if (reviewRating < 1 || reviewRating > 5) {
+      setReviewError("Please select a rating from 1 to 5 stars.");
+      return;
+    }
+    if (!loggedInUser && !reviewerName.trim()) {
+      setReviewError("Please enter your name.");
+      return;
+    }
+    setReviewSubmitting(true);
+    const token = sessionStorage.getItem("token");
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+    const body = { rating: reviewRating, reviewText: reviewText.trim(), reviewerName: reviewerName.trim() };
+    const url = `${API_BASE}/${venue._id}/reviews`;
+    const fallbackUrl = `http://127.0.0.1:3001/api/venues/${venue._id}/reviews`;
+    const doPost = (targetUrl, h = headers) => fetch(targetUrl, { method: "POST", headers: h, body: JSON.stringify(body) });
+    try {
+      let res = await doPost(url);
+      if (!res.ok && (res.status === 401)) {
+        const guestHeaders = { "Content-Type": "application/json" };
+        res = await doPost(url, guestHeaders);
+        if (!res.ok && (res.status === 404 || res.status === 502)) res = await doPost(fallbackUrl, guestHeaders);
+      } else if (!res.ok && (res.status === 404 || res.status === 502 || res.type === "error")) {
+        res = await doPost(fallbackUrl);
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = data && typeof data.message === "string" ? data.message : `Failed to submit review${res.status ? ` (${res.status})` : ""}.`;
+        setReviewError(msg);
+        return;
+      }
+      if (data.review) {
+        setReviews((prev) => [data.review, ...prev]);
+        setTotalReviews((prev) => prev + 1);
+        const newAvg = ((averageRating * totalReviews) + data.review.rating) / (totalReviews + 1);
+        setAverageRating(Math.round(newAvg * 10) / 10);
+      }
+      setReviewRating(0);
+      setReviewText("");
+      setReviewerName("");
+    } catch (err) {
+      setReviewError("Network error. Please check the backend is running on port 3001 and try again.");
+    } finally {
+      setReviewSubmitting(false);
+    }
+  };
+
   // Show loading state
   if (loading) {
     return (
@@ -100,16 +215,23 @@ const VenueDetails = () => {
 
   const handleBookNow = () => {
     const price = Number(venue.pricePerDay || 0);
-    const total = travelers * price;
+    const venueTotalAmount = travelers * price;
+    const foodCost = selectedMenu ? (Number(selectedMenu.menuPrice) || 0) * Math.max(0, menuGuests) : 0;
+    const total = venueTotalAmount + foodCost;
     navigate("/booking", {
       state: {
         venueId: venue._id,
         date,
         travelers,
-        time: selectedTime,
+        checkInTime,
+        checkOutTime,
         venueName: venue.name,
         price,
         total,
+        selectedMenu: selectedMenu ? selectedMenu.menuName : null,
+        menuPrice: selectedMenu ? Number(selectedMenu.menuPrice) : null,
+        menuGuests: selectedMenu ? Math.max(0, menuGuests) : null,
+        totalFoodCost: foodCost,
       },
     });
   };
@@ -121,85 +243,84 @@ const VenueDetails = () => {
   };
 
   const prevImage = () => {
-    if (venue.images && venue.images.length > 0) {
-      setCurrentImageIndex((prev) => (prev - 1 + venue.images.length) % venue.images.length);
+    if (venueImages.length > 0) {
+      setCurrentImageIndex((prev) => (prev - 1 + venueImages.length) % venueImages.length);
     }
   };
 
   const venueImages = (() => {
     const raw = venue.images;
     if (Array.isArray(raw)) {
-      const list = raw.map((u) => (u && String(u).trim()) || null).filter(Boolean);
+      const list = raw
+        .map((u) => resolveVenueImage(u))
+        .filter(Boolean);
       if (list.length > 0) return list;
     }
-    if (typeof raw === "string" && raw.trim()) return [raw.trim()];
+    if (typeof raw === "string" && raw.trim()) return [resolveVenueImage(raw)];
     return [FALLBACK_IMAGE];
   })();
+  const uploadedImages = venueImages.filter((src) => src && src !== FALLBACK_IMAGE);
+  const orderedImages = [...uploadedImages].sort((a, b) => {
+    const score = (src) => {
+      if (!src) return 99;
+      if (/^https?:\/\//i.test(src)) return 0;
+      if (/^blob:/i.test(src)) return 1;
+      if (/^\/?uploads\//i.test(src)) return 2;
+      if (/^data:image\//i.test(src)) return 3;
+      return 4;
+    };
+    return score(a) - score(b);
+  });
+  const safeImageIndex =
+    orderedImages.length > 0
+      ? Math.min(currentImageIndex, orderedImages.length - 1)
+      : 0;
+  const activeImage = orderedImages[safeImageIndex] || FALLBACK_IMAGE;
   const venueAmenities = Array.isArray(venue.amenities) && venue.amenities.length > 0 ? venue.amenities : [];
 
   return (
     <div className="min-h-screen bg-white">
       {/* Hero Section with Image */}
-      <div className="relative">
-        <div className="h-[500px] md:h-[600px] w-full relative overflow-hidden">
-          {venueImages.length > 0 ? (
-            <>
-              <img
-                src={venueImages[currentImageIndex]}
-                alt={venue.name}
-                className="w-full h-[500px] md:h-[600px] object-cover"
-                onError={(e) => {
-                  e.target.src = FALLBACK_IMAGE;
-                }}
-              />
-              {venueImages.length > 1 && (
-                <>
-                  <button
-                    onClick={prevImage}
-                    className="absolute left-4 top-1/2 -translate-y-1/2 bg-white/80 hover:bg-white text-gray-800 p-2 rounded-full shadow-lg transition-all"
-                  >
-                    ←
-                  </button>
-                  <button
-                    onClick={nextImage}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 bg-white/80 hover:bg-white text-gray-800 p-2 rounded-full shadow-lg transition-all"
-                  >
-                    →
-                  </button>
-                  <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-2">
-                    {venueImages.map((_, index) => (
-                      <button
-                        key={index}
-                        onClick={() => setCurrentImageIndex(index)}
-                        className={`w-2 h-2 rounded-full transition-all ${
-                          index === currentImageIndex ? 'bg-white' : 'bg-white/50'
-                        }`}
-                      />
-                    ))}
-                  </div>
-                </>
-              )}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent"></div>
-            </>
-          ) : (
-            <div className="w-full h-[500px] md:h-[600px] bg-gradient-to-br from-gray-200 to-gray-300 flex items-center justify-center">
-              <p className="text-gray-500">No images available</p>
-            </div>
-          )}
-        </div>
-        
-        {/* Venue Title Overlay */}
-        <div className="absolute bottom-0 left-0 right-0 p-6 md:p-12">
-          <div className="max-w-7xl mx-auto">
-            <h1 className="text-4xl md:text-6xl font-bold text-white mb-3">{venue.name}</h1>
-            <div className="flex items-center gap-4 text-white">
+      <div className="max-w-7xl mx-auto px-6 pt-8">
+        <div className="rounded-2xl overflow-hidden border border-gray-200 bg-white shadow-sm">
+          <div className="relative h-[320px] md:h-[500px] bg-gray-100">
+            <img
+              key={activeImage}
+              src={activeImage}
+              alt={venue.name}
+              className="w-full h-full object-cover"
+              loading="eager"
+              onError={(e) => {
+                e.currentTarget.src = FALLBACK_IMAGE;
+              }}
+            />
+            {orderedImages.length > 1 && (
+              <>
+                <button
+                  onClick={prevImage}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 bg-white/85 hover:bg-white text-gray-800 px-2 py-1 rounded-md shadow"
+                >
+                  ←
+                </button>
+                <button
+                  onClick={nextImage}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 bg-white/85 hover:bg-white text-gray-800 px-2 py-1 rounded-md shadow"
+                >
+                  →
+                </button>
+              </>
+            )}
+          </div>
+          <div className="p-4 md:p-6">
+            <h1 className="text-3xl md:text-4xl font-bold text-gray-900">{venue.name}</h1>
+            <div className="mt-2 flex items-center gap-4 text-gray-700">
               <div className="flex items-center gap-2">
                 <FaMapMarkerAlt className="text-[#10B981]" />
                 <span>{venue.city}{venue.address ? `, ${venue.address}` : ""}</span>
               </div>
               <div className="flex items-center gap-2">
                 <FaStar className="text-yellow-400" />
-                <span>4.8</span>
+                <span>{averageRating > 0 ? averageRating.toFixed(1) : "—"}</span>
               </div>
             </div>
           </div>
@@ -237,6 +358,33 @@ const VenueDetails = () => {
                     </div>
                   ))}
                 </div>
+              )}
+            </div>
+
+            {/* Available Food Packages - always show below Amenities */}
+            <div className="bg-white p-6 rounded-2xl border border-gray-100">
+              <h3 className="text-2xl font-bold text-gray-900 mb-4">🍽 Available Food Packages</h3>
+              {venueMenus.length > 0 ? (
+                <>
+                  <div className="space-y-3">
+                    {venueMenus.map((m, index) => (
+                      <label key={index} className="flex items-center gap-3 p-3 rounded-xl border-2 border-gray-100 hover:border-[#1E40AF]/30 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="venueMenu"
+                          checked={selectedMenu === m}
+                          onChange={() => setSelectedMenu(m)}
+                          className="w-4 h-4 text-[#1E40AF]"
+                        />
+                        <span className="font-semibold text-gray-900 flex-1">{m.menuName}</span>
+                        <span className="text-[#10B981] font-medium">NPR {Number(m.menuPrice).toLocaleString()} per person</span>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="text-sm text-gray-500 mt-2">Select a package and enter number of guests for food in the booking card.</p>
+                </>
+              ) : (
+                <p className="text-gray-500">No food packages added for this venue.</p>
               )}
             </div>
 
@@ -323,11 +471,11 @@ const VenueDetails = () => {
             </div>
 
             {/* More images - below map */}
-            {venueImages.length > 0 && (
+            {orderedImages.length > 0 && (
               <div className="bg-white p-6 rounded-2xl border border-gray-100">
                 <h3 className="text-2xl font-bold text-gray-900 mb-4">More images</h3>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                  {venueImages.map((url, index) => (
+                  {orderedImages.map((url, index) => (
                     <button
                       key={index}
                       type="button"
@@ -349,6 +497,131 @@ const VenueDetails = () => {
                 </div>
               </div>
             )}
+
+            {/* Reviews & Rating */}
+            <div className="bg-white p-6 rounded-2xl border border-gray-100">
+              <h3 className="text-2xl font-bold text-gray-900 mb-4 flex items-center gap-2">
+                <FaStar className="text-[#10B981]" /> Reviews & Rating
+              </h3>
+              {reviewsLoading ? (
+                <p className="text-gray-500">Loading reviews...</p>
+              ) : (
+                <>
+                  <div className="flex items-center gap-4 mb-6 p-4 bg-gray-50 rounded-xl">
+                    <div className="text-4xl font-bold text-gray-900">{averageRating > 0 ? averageRating.toFixed(1) : "—"}</div>
+                    <div>
+                      <div className="flex gap-0.5">
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <FaStar
+                            key={star}
+                            className={star <= Math.round(averageRating) ? "text-amber-400" : "text-gray-300"}
+                            size={20}
+                          />
+                        ))}
+                      </div>
+                      <p className="text-gray-600 text-sm mt-1">{totalReviews} {totalReviews === 1 ? "review" : "reviews"}</p>
+                    </div>
+                  </div>
+
+                  {/* Write a review */}
+                  <form onSubmit={handleSubmitReview} className="mb-8 p-4 border-2 border-gray-100 rounded-xl bg-gray-50/50">
+                    <p className="font-semibold text-gray-800 mb-3">Write a review</p>
+                    <div className="mb-3">
+                      <span className="text-sm font-medium text-gray-700 mr-2">Your rating:</span>
+                      <div
+                        className="inline-flex items-center gap-1.5 bg-white border border-gray-200 rounded-lg px-2 py-1"
+                        onMouseLeave={() => setHoverRating(0)}
+                      >
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <button
+                            key={star}
+                            type="button"
+                            onClick={() => setReviewRating(star)}
+                            onMouseEnter={() => setHoverRating(star)}
+                            aria-label={`Rate ${star} star${star > 1 ? "s" : ""}`}
+                            className="p-0.5 bg-transparent border-0 outline-none focus:outline-none focus:ring-2 focus:ring-[#1E40AF]/30 rounded transition-transform hover:scale-110"
+                          >
+                            <svg
+                              width="26"
+                              height="26"
+                              viewBox="0 0 24 24"
+                              aria-hidden="true"
+                              className={star <= (hoverRating || reviewRating) ? "drop-shadow-sm" : ""}
+                            >
+                              <path
+                                d="M12 2.5l2.92 5.91 6.52.95-4.72 4.6 1.11 6.49L12 17.4l-5.83 3.06 1.11-6.49-4.72-4.6 6.52-.95L12 2.5z"
+                                fill={star <= (hoverRating || reviewRating) ? "#fbbf24" : "#ffffff"}
+                                stroke={star <= (hoverRating || reviewRating) ? "#f59e0b" : "#94a3b8"}
+                                strokeWidth="1.5"
+                              />
+                            </svg>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    {!loggedInUser && (
+                      <div className="mb-3">
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Your name</label>
+                        <input
+                          type="text"
+                          value={reviewerName}
+                          onChange={(e) => setReviewerName(e.target.value)}
+                          placeholder="Enter your name"
+                          className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:border-[#1E40AF] focus:outline-none"
+                        />
+                      </div>
+                    )}
+                    <div className="mb-3">
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Your review (optional)</label>
+                      <textarea
+                        value={reviewText}
+                        onChange={(e) => setReviewText(e.target.value)}
+                        placeholder="Share your experience..."
+                        rows={3}
+                        className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:border-[#1E40AF] focus:outline-none resize-none"
+                      />
+                    </div>
+                    {reviewError && <p className="text-red-600 text-sm mb-2">{reviewError}</p>}
+                    <button
+                      type="submit"
+                      disabled={reviewSubmitting}
+                      className="px-5 py-2.5 bg-gradient-to-r from-[#1E40AF] to-[#10B981] text-white font-semibold rounded-lg hover:opacity-90 disabled:opacity-50 transition-all"
+                    >
+                      {reviewSubmitting ? "Submitting…" : "Submit review"}
+                    </button>
+                  </form>
+
+                  {/* Review list */}
+                  <div className="space-y-4">
+                    {reviews.length === 0 ? (
+                      <p className="text-gray-500">No reviews yet. Be the first to review!</p>
+                    ) : (
+                      reviews.map((r) => (
+                        <div key={r._id} className="p-4 border border-gray-100 rounded-xl">
+                          <div className="flex items-center justify-between mb-2">
+                            <span className="font-semibold text-gray-800">{r.reviewerName || "Guest"}</span>
+                            <div className="flex gap-0.5">
+                              {[1, 2, 3, 4, 5].map((star) => (
+                                <FaStar
+                                  key={star}
+                                  className={star <= (r.rating || 0) ? "text-amber-400" : "text-gray-300"}
+                                  size={14}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                          {r.reviewText && <p className="text-gray-600 text-sm">{r.reviewText}</p>}
+                          <p className="text-gray-400 text-xs mt-2">
+                            {r.createdAt ? new Date(r.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : ""}
+                          </p>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+
           </div>
 
           {/* Right Column - Booking Card */}
@@ -390,6 +663,29 @@ const VenueDetails = () => {
                 />
               </div>
 
+              {venueMenus.length > 0 && (
+                <>
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-3">Number of guests (for food)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={menuGuests}
+                      onChange={(e) => setMenuGuests(Math.max(0, Number(e.target.value)))}
+                      className="w-full px-4 py-3 bg-gray-50 border-2 border-gray-200 rounded-lg focus:border-[#1E40AF] focus:outline-none transition-colors"
+                    />
+                  </div>
+                  {selectedMenu && (
+                    <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+                      <p className="text-sm font-semibold text-gray-700">Selected: {selectedMenu.menuName}</p>
+                      <p className="text-sm text-gray-600">Price per person: NPR {Number(selectedMenu.menuPrice).toLocaleString()}</p>
+                      <p className="text-sm text-gray-600">Guests: {menuGuests}</p>
+                      <p className="text-lg font-bold text-[#10B981] mt-1">Total Food Cost: NPR {totalFoodCost.toLocaleString()}</p>
+                    </div>
+                  )}
+                </>
+              )}
+
               {availabilityLoading && <p className="text-sm text-gray-500">Checking availability…</p>}
               {!availabilityLoading && availability && (
                 availability.remaining === 0 ? (
@@ -402,16 +698,17 @@ const VenueDetails = () => {
               )}
 
               <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-3 flex items-center gap-2">
-                  <FaRegClock className="text-[#1E40AF]" /> Select Time
+                <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
+                  <FaRegClock className="text-[#1E40AF]" /> Check-in time
                 </label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-3">
                   {timeSlots.map((time) => (
                     <button
                       key={time}
-                      onClick={() => setSelectedTime(time)}
-                      className={`w-full px-4 py-2 rounded-lg font-medium transition-all ${
-                        time === selectedTime
+                      type="button"
+                      onClick={() => setCheckIn(time)}
+                      className={`w-full px-3 py-2 rounded-lg font-medium transition-all text-sm ${
+                        time === checkInTime
                           ? "bg-gradient-to-r from-[#1E40AF] to-[#10B981] text-white border-0"
                           : "bg-white border-2 border-gray-200 hover:border-[#1E40AF] text-gray-700"
                       }`}
@@ -420,24 +717,71 @@ const VenueDetails = () => {
                     </button>
                   ))}
                 </div>
+                <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2 mt-3">
+                  <FaRegClock className="text-[#10B981]" /> Check-out time
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {timeSlots.map((time) => {
+                    const disabled = timeSlotIndex(time) < timeSlotIndex(checkInTime);
+                    return (
+                      <button
+                        key={time}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => setCheckOut(time)}
+                        className={`w-full px-3 py-2 rounded-lg font-medium transition-all text-sm ${
+                          disabled
+                            ? "bg-gray-100 text-gray-400 cursor-not-allowed border border-gray-200"
+                            : time === checkOutTime
+                              ? "bg-gradient-to-r from-[#10B981] to-[#059669] text-white border-0"
+                              : "bg-white border-2 border-gray-200 hover:border-[#10B981] text-gray-700"
+                        }`}
+                      >
+                        {time}
+                      </button>
+                    );
+                  })}
+                </div>
+                {!isCheckOutValid && (
+                  <p className="text-amber-600 text-xs mt-1">Check-out must be at or after check-in.</p>
+                )}
+                <p className="text-gray-500 text-xs mt-2">
+                  {checkInTime} – {checkOutTime}
+                </p>
               </div>
 
               <div className="border-t border-gray-200 pt-4">
-                <div className="flex justify-between items-center mb-4">
-                  <span className="text-gray-600">Total Price</span>
+                <div className="space-y-2 mb-4">
+                  <div className="flex justify-between text-gray-600">
+                    <span>Venue ({travelers} × NPR {Number(venue.pricePerDay || 0).toLocaleString()})</span>
+                    <span>NPR {venueTotal.toLocaleString()}</span>
+                  </div>
+                  {selectedMenu && (
+                    <div className="flex justify-between text-gray-600">
+                      <span>Food ({selectedMenu.menuName})</span>
+                      <span>NPR {totalFoodCost.toLocaleString()}</span>
+                    </div>
+                  )}
+                </div>
+                <div className="flex justify-between items-center pt-2 border-t border-gray-200">
+                  <span className="text-gray-700 font-semibold">Total Price</span>
                   <span className="text-2xl font-bold text-gray-900">
-                    NPR {(travelers * Number(venue.pricePerDay || 0)).toLocaleString()}
+                    NPR {grandTotal.toLocaleString()}
                   </span>
                 </div>
                 <button 
                   onClick={() => {
+                    if (!isCheckOutValid) {
+                      alert("Please select a check-out time at or after check-in time.");
+                      return;
+                    }
                     if (availability && availability.remaining !== null && (availability.remaining === 0 || travelers > availability.remaining)) {
                       alert("The hotel is fully booked for this date. Please choose another date.");
                       return;
                     }
                     handleBookNow();
                   }}
-                  disabled={availability && availability.remaining !== null && (availability.remaining === 0 || travelers > availability.remaining)}
+                  disabled={!isCheckOutValid || (availability && availability.remaining !== null && (availability.remaining === 0 || travelers > availability.remaining))}
                   className="w-full bg-gradient-to-r from-[#1E40AF] to-[#10B981] text-white hover:from-[#1E3A8A] hover:to-[#059669] shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition-all py-6 text-lg font-semibold rounded-lg disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
                 >
                   Book Now

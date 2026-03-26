@@ -43,34 +43,34 @@ const LoginPage = () => {
           className="w-full h-full bg-cover bg-center"
           style={{ backgroundImage: `url(${hotelInteriorImage})` }}
         >
-          <div className="absolute inset-0 bg-gradient-to-r from-[#1E40AF]/90 via-[#1E40AF]/80 to-transparent"></div>
-          <div className="relative z-10 h-full flex flex-col justify-center items-start p-12 text-white">
+          <div className="absolute inset-0" style={{ backgroundColor: "rgba(0, 0, 0, 0.35)" }}></div>
+          <div className="relative z-10 h-full flex flex-col justify-center items-start p-12">
             <div className="mb-8">
               <div className="flex items-center space-x-2 mb-6">
-                <div className="w-12 h-12 bg-gradient-to-br from-[#10B981] to-[#14B8A6] rounded-lg flex items-center justify-center">
-                  <span className="text-white font-bold text-2xl">L</span>
+                <div className="w-12 h-12 bg-white rounded-lg flex items-center justify-center border border-white/60">
+                  <span className="text-black font-bold text-2xl">L</span>
                 </div>
-                <span className="text-3xl font-bold">Lumina</span>
+                <span className="text-3xl font-bold !text-white">Lumina</span>
               </div>
-              <h2 className="text-4xl md:text-5xl font-bold mb-4 leading-tight">
+              <h2 className="text-4xl md:text-5xl font-bold mb-4 leading-tight !text-white">
                 Welcome Back to Lumina
               </h2>
-              <p className="text-xl text-gray-100 leading-relaxed max-w-md">
+              <p className="text-xl leading-relaxed max-w-md !text-white/95">
                 Sign in to your account and continue booking premium venues for your special events. Your journey to unforgettable moments continues here.
               </p>
             </div>
             <div className="space-y-4">
               <div className="flex items-center space-x-3">
-                <FaCheckCircle className="text-[#10B981]" size={20} />
-                <span>Secure and fast login</span>
+                <FaCheckCircle className="!text-white" size={20} />
+                <span className="!text-white">Secure and fast login</span>
               </div>
               <div className="flex items-center space-x-3">
-                <FaCheckCircle className="text-[#10B981]" size={20} />
-                <span>Access your booking history</span>
+                <FaCheckCircle className="!text-white" size={20} />
+                <span className="!text-white">Access your booking history</span>
               </div>
               <div className="flex items-center space-x-3">
-                <FaCheckCircle className="text-[#10B981]" size={20} />
-                <span>Manage your reservations</span>
+                <FaCheckCircle className="!text-white" size={20} />
+                <span className="!text-white">Manage your reservations</span>
               </div>
             </div>
           </div>

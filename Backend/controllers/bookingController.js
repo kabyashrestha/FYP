@@ -1,5 +1,7 @@
+const mongoose = require("mongoose");
 const Booking = require("../models/Booking");
 const Venue = require("../models/Venue");
+const { sendEmail } = require("../utils/sendEmail");
 
 // Serialize booking creation per venue+date so two concurrent requests cannot overbook
 const bookingLocks = new Map();
@@ -30,9 +32,14 @@ const createBooking = async (req, res) => {
       contactPhone,
       eventDate,
       eventTime,
+      checkInTime,
+      checkOutTime,
       guestCount,
       totalAmount,
       specialRequests,
+      selectedMenu,
+      menuPrice,
+      totalFoodCost,
     } = req.body;
 
     if (!venueId || !contactName?.trim() || !contactPhone?.trim() || !eventDate || totalAmount == null) {
@@ -86,24 +93,100 @@ const createBooking = async (req, res) => {
         throw err;
       }
 
-      const userId = req.user?.id || null;
+      const userId = req.user?.id ?? req.user?._id ?? null;
+      const totalAmountNum = Number(totalAmount) || 0;
+      const totalFoodCostNum = Number(totalFoodCost) || 0;
+      const timePart = [checkInTime, checkOutTime].filter(Boolean).length
+        ? `Check-in: ${checkInTime || eventTime || ""} | Check-out: ${checkOutTime || ""}`
+        : eventTime
+          ? `Time: ${eventTime}`
+          : undefined;
+      const specialRequestsFinal = specialRequests
+        ? (timePart ? `${specialRequests} | ${timePart}` : specialRequests)
+        : timePart;
+      const isKhaltiPaid = /Payment:\s*Khalti\s*Completed/i.test(specialRequestsFinal || "");
+
       const booking = await Booking.create({
         venue: venueId,
         user: userId,
         eventDate: startOfDay,
         eventType: specialRequests ? "event" : undefined,
         guestCount: guests,
+        checkInTime: checkInTime && String(checkInTime).trim() ? String(checkInTime).trim() : undefined,
+        checkOutTime: checkOutTime && String(checkOutTime).trim() ? String(checkOutTime).trim() : undefined,
+        selectedMenu: selectedMenu && String(selectedMenu).trim() ? String(selectedMenu).trim() : undefined,
+        menuPrice: selectedMenu ? Number(menuPrice) || 0 : undefined,
+        totalFoodCost: selectedMenu ? totalFoodCostNum : undefined,
         contactName: contactName.trim(),
         contactPhone: contactPhone.trim(),
         contactEmail: contactEmail?.trim() || "",
-        totalAmount: Number(totalAmount),
-        specialRequests: specialRequests
-          ? `${specialRequests}${eventTime ? ` | Time: ${eventTime}` : ""}`
-          : eventTime
-            ? `Time: ${eventTime}`
-            : undefined,
-        status: "pending",
+        totalAmount: totalAmountNum,
+        specialRequests: specialRequestsFinal,
+        status: isKhaltiPaid ? "confirmed" : "pending",
       });
+
+      const venueName = venue.name || "Venue";
+      const bookingTimeDisplay = [checkInTime, checkOutTime].filter(Boolean).length
+        ? `Check-in: ${checkInTime || eventTime || ""} | Check-out: ${checkOutTime || ""}`
+        : eventTime
+          ? String(eventTime)
+          : "—";
+      const bookingDateDisplay = dateStr;
+      const brandName = process.env.APP_BRAND || "Lumina";
+
+      const confirmationHtml = `
+     <div style="font-family: Arial; padding:20px;">
+       <h2 style="color:#4CAF50;">Booking Confirmed 🎉</h2>
+       <p>Hello ${contactName.trim()},</p>
+       <p>Your booking has been successfully confirmed.</p>
+
+       <div style="background:#f5f5f5; padding:15px; border-radius:10px;">
+         <p><strong>Venue:</strong> ${venueName}</p>
+         <p><strong>Date:</strong> ${bookingDateDisplay}</p>
+         <p><strong>Time:</strong> ${bookingTimeDisplay}</p>
+       </div>
+
+       <p style="margin-top:20px;">Thank you for using ${brandName} ❤️</p>
+     </div>
+   `;
+
+      const customerEmail = contactEmail?.trim();
+      if (customerEmail) {
+        try {
+          await sendEmail(customerEmail, "Booking Confirmed 🎉", confirmationHtml);
+          console.log("Email sent successfully");
+        } catch (emailErr) {
+          console.log("Email failed");
+          console.error(emailErr);
+        }
+      }
+
+      const adminEmail = process.env.ADMIN_EMAIL?.trim();
+      if (adminEmail) {
+        const adminHtml = `
+     <div style="font-family: Arial; padding:20px;">
+       <h2 style="color:#333;">New booking received</h2>
+       <div style="background:#f5f5f5; padding:15px; border-radius:10px;">
+         <p><strong>Booking ID:</strong> ${String(booking._id)}</p>
+         <p><strong>Guest:</strong> ${contactName.trim()}</p>
+         <p><strong>Email:</strong> ${customerEmail || "—"}</p>
+         <p><strong>Phone:</strong> ${contactPhone.trim()}</p>
+         <p><strong>Venue:</strong> ${venueName}</p>
+         <p><strong>Date:</strong> ${bookingDateDisplay}</p>
+         <p><strong>Time:</strong> ${bookingTimeDisplay}</p>
+         <p><strong>Guests:</strong> ${guests}</p>
+         <p><strong>Total amount:</strong> ${totalAmountNum}</p>
+       </div>
+     </div>
+   `;
+        try {
+          await sendEmail(adminEmail, `New booking: ${venueName} — ${bookingDateDisplay}`, adminHtml);
+          console.log("Email sent successfully");
+        } catch (emailErr) {
+          console.log("Email failed");
+          console.error(emailErr);
+        }
+      }
 
       const populated = await Booking.findById(booking._id)
         .populate("venue", "name")
@@ -129,4 +212,72 @@ const createBooking = async (req, res) => {
   }
 };
 
-module.exports = { createBooking };
+// GET /api/bookings/my - get bookings for the logged-in user (auth required)
+// Shows bookings where user id matches OR contactEmail matches (so guest bookings with same email appear)
+const getMyBookings = async (req, res) => {
+  try {
+    const rawUserId = req.user?.id ?? req.user?._id;
+    const userEmail = req.user?.email ? String(req.user.email).trim().toLowerCase() : "";
+    if (!rawUserId && !userEmail) return res.status(401).json({ message: "Authentication required" });
+
+    const conditions = [];
+    // Use ObjectId so query matches DB (JWT often gives string id)
+    if (rawUserId && mongoose.Types.ObjectId.isValid(rawUserId)) {
+      conditions.push({ user: new mongoose.Types.ObjectId(String(rawUserId)) });
+    }
+    if (userEmail) {
+      const escaped = userEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      conditions.push({ contactEmail: new RegExp(`^${escaped}$`, "i") });
+    }
+    const query = conditions.length > 1 ? { $or: conditions } : conditions[0] || {};
+    if (conditions.length === 0) {
+      return res.json([]);
+    }
+
+    const bookings = await Booking.find(query)
+      .populate("venue", "name address city pricePerDay")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    res.json(bookings);
+  } catch (error) {
+    console.error("Get my bookings error:", error);
+    res.status(500).json({ message: "Error fetching bookings" });
+  }
+};
+
+// DELETE /api/bookings/:bookingId - cancel (delete) own booking (auth required)
+// Allow delete if booking belongs to user id OR contactEmail matches (same as getMyBookings)
+const deleteMyBooking = async (req, res) => {
+  try {
+    const userId = req.user?.id ?? req.user?._id;
+    const userEmail = req.user?.email ? String(req.user.email).trim().toLowerCase() : "";
+    if (!userId && !userEmail) return res.status(401).json({ message: "Authentication required" });
+    const { bookingId } = req.params;
+
+    const ownerConditions = [];
+    if (userId && mongoose.Types.ObjectId.isValid(userId)) {
+      ownerConditions.push({ user: new mongoose.Types.ObjectId(String(userId)) });
+    }
+    if (userEmail) {
+      const escaped = userEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      ownerConditions.push({ contactEmail: new RegExp(`^${escaped}$`, "i") });
+    }
+    const query = ownerConditions.length > 1
+      ? { _id: bookingId, $or: ownerConditions }
+      : { _id: bookingId, ...ownerConditions[0] };
+
+    const booking = await Booking.findOne(query);
+    if (!booking) {
+      return res.status(404).json({ message: "Booking not found or you do not have permission to cancel it" });
+    }
+
+    await Booking.findByIdAndDelete(bookingId);
+    res.json({ success: true, message: "Reservation cancelled successfully." });
+  } catch (error) {
+    console.error("Delete my booking error:", error);
+    res.status(500).json({ message: "Error cancelling booking" });
+  }
+};
+
+module.exports = { createBooking, getMyBookings, deleteMyBooking };

@@ -1,5 +1,7 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+
+const API_BASE = "/api/venues";
 import { MapPin, Users, Calendar, Search } from "lucide-react";
 import { Swiper, SwiperSlide } from "swiper/react";
 import { Autoplay, Pagination, Navigation } from "swiper/modules";
@@ -15,15 +17,15 @@ const ImageGrid = ({ images }) => {
         modules={[Autoplay, Pagination, Navigation]}
         spaceBetween={24}
         slidesPerView={1}
-        centeredSlides={true}       // ✅ Center slides for smooth sliding
+        centeredSlides={true}       //  Center slides for smooth sliding
         autoplay={{ delay: 2500, disableOnInteraction: false }}
         pagination={{ clickable: true }}
         navigation
         loop
-        speed={800}                 // ✅ Smooth transition
+        speed={800}                 // Smooth transition
         breakpoints={{
-          640: { slidesPerView: 1.5 },   // ✅ Show partial slides on mobile
-          1024: { slidesPerView: 2.5 },  // ✅ Show partial slides on desktop
+          640: { slidesPerView: 1.5 },   // Show partial slides on mobile
+          1024: { slidesPerView: 2.5 },  // Show partial slides on desktop
         }}
         className="pb-12"
       >
@@ -35,7 +37,7 @@ const ImageGrid = ({ images }) => {
                 alt={image.alt}
                 className="w-full h-[220px] object-cover"
               />
-              <div className="bg-gradient-to-r from-[#1E40AF] to-[#10B981] p-4 text-center text-white font-semibold">
+              <div className="bg-black p-4 text-center text-white font-semibold">
                 {image.alt}
               </div>
             </div>
@@ -48,6 +50,87 @@ const ImageGrid = ({ images }) => {
 
 /* ---------- Map Component ---------- */
 // Map component temporarily disabled - can be enabled when Google Maps API key is configured
+
+/* ---------- Testimonials: real reviews from DB (3 only) ---------- */
+const REVIEWS_LATEST_URL = `${API_BASE}/reviews/latest?limit=3`;
+const REVIEWS_LATEST_FALLBACK = "http://127.0.0.1:3001/api/venues/reviews/latest?limit=3";
+
+const TestimonialsSection = () => {
+  const [reviews, setReviews] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    const apply = (data) => {
+      if (!cancelled && data && Array.isArray(data.reviews)) setReviews(data.reviews.slice(0, 3));
+    };
+    const fetchReviews = (url) =>
+      fetch(url)
+        .then((res) => res.json().then((data) => ({ res, data })).catch(() => ({ res, data: {} })))
+        .catch(() => ({ res: { ok: false }, data: {} }));
+
+    fetchReviews(REVIEWS_LATEST_URL)
+      .then(({ res, data }) => {
+        if (res.ok && Array.isArray(data?.reviews)) return apply(data);
+        return fetchReviews(REVIEWS_LATEST_FALLBACK).then(({ res: r2, data: d2 }) => {
+          if (r2.ok && Array.isArray(d2?.reviews)) apply(d2);
+        });
+      })
+      .catch(() => fetchReviews(REVIEWS_LATEST_FALLBACK).then(({ res, data }) => res.ok && Array.isArray(data?.reviews) && apply(data)))
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  if (loading) {
+    return (
+      <section className="bg-white py-24">
+        <div className="text-center mb-12">
+          <h2 className="text-4xl md:text-5xl font-bold text-gray-900 mb-4">
+            What Our <span className="bg-gradient-to-r from-[#1E40AF] to-[#10B981] bg-clip-text text-transparent">Users</span> Say
+          </h2>
+          <p className="text-gray-600 text-lg">Trusted by thousands of satisfied customers</p>
+        </div>
+        <div className="max-w-5xl mx-auto px-6 flex justify-center">
+          <div className="w-10 h-10 border-4 border-[#1E40AF] border-t-transparent rounded-full animate-spin" />
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="bg-white py-24">
+      <div className="text-center mb-12">
+        <h2 className="text-4xl md:text-5xl font-bold text-gray-900 mb-4">
+          What Our <span className="bg-gradient-to-r from-[#1E40AF] to-[#10B981] bg-clip-text text-transparent">Users</span> Say
+        </h2>
+        <p className="text-gray-600 text-lg">Trusted by thousands of satisfied customers</p>
+      </div>
+
+      <div className="grid md:grid-cols-3 gap-8 mt-12 max-w-5xl mx-auto px-6">
+        {reviews.length === 0 ? (
+          <p className="col-span-full text-center text-gray-500">No reviews yet. Be the first to share your experience!</p>
+        ) : reviews.map((r) => (
+          <div
+            key={r._id}
+            className="bg-gradient-to-br from-gray-50 to-white p-8 rounded-2xl shadow-lg hover:shadow-2xl transition-all border border-gray-100"
+          >
+            <div className="flex gap-1 mb-4">
+              {[...Array(5)].map((_, idx) => (
+                <span key={idx} className={`text-xl ${idx < (r.rating || 0) ? "text-[#10B981]" : "text-gray-200"}`}>★</span>
+              ))}
+            </div>
+            <p className="italic text-gray-700 text-lg leading-relaxed">
+              "{r.reviewText || "Great experience!"}"
+            </p>
+            <p className="mt-6 text-[#1E40AF] font-semibold text-lg">
+              — {r.reviewerName || "Guest"}
+            </p>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+};
 
 /* ---------- Home Page ---------- */
 const HomePage = () => {
@@ -71,34 +154,57 @@ const HomePage = () => {
     navigate(`/venue?${params.toString()}`);
   };
 
-  const popularVenues = [
-    {
-      url: "https://images.unsplash.com/photo-1566073771259-6a8506099945",
-      alt: "The Soltee Kathmandu",
-    },
-    {
-      url: "https://images.unsplash.com/photo-1551882547-ff40c63fe5fa",
-      alt: "Hyatt Hotel",
-    },
-    {
-      url: "https://images.unsplash.com/photo-1505409859467-3a796fd5798e",
-      alt: "Conference Hall",
-    },
-  ];
+  const POPULAR_VENUES_URL = `${API_BASE}/popular?limit=8`;
+  const [popularVenues, setPopularVenues] = useState([]);
+  const [popularLoading, setPopularLoading] = useState(true);
 
-  const featuredVenues = [
-    {
-      url: "https://images.unsplash.com/photo-1519167758481-83f29da8c1b8",
-      alt: "Luxury Venue",
-    },
-    {
-      url: "https://images.unsplash.com/photo-1540541338287-41700207dee6",
-      alt: "Garden Venue",
-    },
-    {
-      url: "https://images.unsplash.com/photo-1464366400600-7168b8af9bc3",
-      alt: "Modern Hall",
-    },
+  useEffect(() => {
+    let cancelled = false;
+
+    const normalizeImageUrl = (image) => {
+      if (!image) return null;
+      if (/^https?:\/\//i.test(image)) return image;
+      if (image.startsWith("/uploads/")) return `http://127.0.0.1:3001${image}`;
+      if (image.startsWith("uploads/")) return `http://127.0.0.1:3001/${image}`;
+      return image;
+    };
+
+    const fetchPopular = async () => {
+      try {
+        const res = await fetch(POPULAR_VENUES_URL);
+        const data = await res.json().catch(() => ({}));
+        const list = Array.isArray(data?.venues) ? data.venues : [];
+
+        const cards = list
+          .map((v) => ({
+            id: v._id,
+            url: normalizeImageUrl(v.image),
+            alt: v.name,
+          }))
+          // Show DB images only; remove demo/fallbacks
+          .filter((c) => Boolean(c.url));
+
+        if (!cancelled) setPopularVenues(cards);
+      } catch (e) {
+        if (!cancelled) setPopularVenues([]);
+      } finally {
+        if (!cancelled) setPopularLoading(false);
+      }
+    };
+
+    fetchPopular();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const luminaMeanings = [
+    { letter: "L", title: "Luxury" },
+    { letter: "U", title: "Unmatched Hospitality" },
+    { letter: "M", title: "Memorable Experiences" },
+    { letter: "I", title: "Innovation in Service" },
+    { letter: "N", title: "Next-Level Comfort" },
+    { letter: "A", title: "Authentic Ambience" },
   ];
 
   return (
@@ -223,20 +329,15 @@ const HomePage = () => {
             Discover venues loved by our users
           </p>
         </div>
-        <ImageGrid images={popularVenues} />
-      </section>
-
-      {/* ---------- FEATURED ---------- */}
-      <section className="bg-gradient-to-br from-gray-50 to-white py-24">
-        <div className="text-center mb-12">
-          <h2 className="text-4xl md:text-5xl font-bold text-gray-900 mb-4">
-            Featured <span className="bg-gradient-to-r from-[#10B981] to-[#14B8A6] bg-clip-text text-transparent">Venues</span>
-          </h2>
-          <p className="text-gray-600 text-lg">
-            Premium locations for your special events
-          </p>
-        </div>
-        <ImageGrid images={featuredVenues} />
+        {popularLoading ? (
+          <div className="max-w-5xl mx-auto px-6 flex justify-center">
+            <div className="w-10 h-10 border-4 border-black border-t-transparent rounded-full animate-spin" />
+          </div>
+        ) : popularVenues.length > 0 ? (
+          <ImageGrid images={popularVenues} />
+        ) : (
+          <p className="text-center text-gray-500">No popular venues found.</p>
+        )}
       </section>
 
       {/* ---------- VENUE MAP ---------- */}
@@ -293,61 +394,40 @@ const HomePage = () => {
         </div>
       </section>
 
-      {/* ---------- TESTIMONIALS ---------- */}
-      <section className="bg-white py-24">
-        <div className="text-center mb-12">
-          <h2 className="text-4xl md:text-5xl font-bold text-gray-900 mb-4">
-            What Our <span className="bg-gradient-to-r from-[#1E40AF] to-[#10B981] bg-clip-text text-transparent">Users</span> Say
-          </h2>
-          <p className="text-gray-600 text-lg">Trusted by thousands of satisfied customers</p>
-        </div>
+      {/* ---------- TESTIMONIALS (real reviews from DB, 3 only) ---------- */}
+      <TestimonialsSection />
 
-        <div className="grid md:grid-cols-2 gap-8 mt-12 max-w-5xl mx-auto px-6">
-          {[
-            {
-              name: "Sujata",
-              comment:
-                "Found the perfect wedding venue in minutes. Amazing experience!",
-            },
-            {
-              name: "Arjun",
-              comment:
-                "Very smooth booking process. Perfect for corporate events.",
-            },
-          ].map((t, i) => (
-            <div
-              key={i}
-              className="bg-gradient-to-br from-gray-50 to-white p-8 rounded-2xl shadow-lg hover:shadow-2xl transition-all border border-gray-100"
-            >
-              <div className="flex gap-1 mb-4">
-                {[...Array(5)].map((_, idx) => (
-                  <span key={idx} className="text-[#10B981] text-xl">★</span>
-                ))}
-              </div>
-              <p className="italic text-gray-700 text-lg leading-relaxed">
-                "{t.comment}"
-              </p>
-              <p className="mt-6 text-[#1E40AF] font-semibold text-lg">
-                — {t.name}
-              </p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* ---------- CTA ---------- */}
-      <section className="bg-gradient-to-r from-[#1E40AF] via-[#2563EB] to-[#10B981] text-white py-24 text-center relative overflow-hidden">
-        <div className="absolute inset-0 bg-black opacity-10"></div>
-        <div className="relative z-10 max-w-4xl mx-auto px-6">
-          <h2 className="text-4xl md:text-6xl font-bold mb-6">
-            Ready to Host Your Event?
-          </h2>
-          <p className="mt-6 text-xl text-gray-100 mb-8">
-            Join thousands of users booking with <span className="font-bold">Lumina</span>.
+      {/* ---------- What Lumina Means ---------- */}
+      <section className="bg-gradient-to-r from-[#1E40AF] via-[#2563EB] to-[#10B981] text-white py-16 md:py-24 relative overflow-hidden">
+        <div className="absolute inset-0 bg-black/10" aria-hidden="true" />
+        <div className="relative z-10 max-w-7xl mx-auto px-6">
+          <p className="text-center text-white/90 text-sm font-semibold uppercase tracking-wider mb-8">
+            What Lumina Means
           </p>
-          <button className="mt-8 bg-white text-[#1E40AF] px-12 py-5 rounded-lg font-bold text-lg shadow-2xl hover:shadow-3xl hover:scale-105 transition-all transform">
-            Get Started Now
-          </button>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 md:gap-6">
+            {luminaMeanings.map((item) => (
+              <div
+                key={item.letter}
+                className="group bg-white/10 backdrop-blur-sm rounded-2xl border border-white/20 p-4 md:p-6 text-center hover:bg-white/20 hover:border-white/30 transition-all duration-300 hover:-translate-y-1"
+              >
+                <span className="block text-4xl md:text-5xl font-bold text-white drop-shadow-sm mb-2">
+                  {item.letter}
+                </span>
+                <span className="block text-sm md:text-base font-medium text-white/95 leading-snug">
+                  {item.title}
+                </span>
+              </div>
+            ))}
+          </div>
+          <div className="text-center mt-10">
+            <button
+              type="button"
+              onClick={() => navigate("/venue")}
+              className="bg-white text-[#1E40AF] px-10 py-4 rounded-xl font-bold text-lg shadow-xl hover:shadow-2xl hover:scale-105 transition-all"
+            >
+              Get Started Now
+            </button>
+          </div>
         </div>
       </section>
     </div>

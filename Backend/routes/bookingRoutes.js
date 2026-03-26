@@ -1,5 +1,5 @@
 const express = require("express");
-const { createBooking } = require("../controllers/bookingController");
+const { createBooking, getMyBookings, deleteMyBooking } = require("../controllers/bookingController");
 const authMiddleware = require("../middleware/authMiddleware");
 
 const router = express.Router();
@@ -20,5 +20,9 @@ const optionalAuth = (req, res, next) => {
 };
 
 router.post("/", optionalAuth, createBooking);
+
+// User's own bookings (auth required)
+router.get("/my", authMiddleware, getMyBookings);
+router.delete("/:bookingId", authMiddleware, deleteMyBooking);
 
 module.exports = router;

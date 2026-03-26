@@ -29,6 +29,11 @@ const venueSchema = new mongoose.Schema({
   contactEmail: { type: String },
 
   mapLink: { type: String },
+
+  menu: [{
+    menuName: { type: String, required: true },
+    menuPrice: { type: Number, required: true, min: 0 },
+  }],
   
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now },

@@ -8,6 +8,7 @@ const {
   getAllCategories, createCategory, updateCategory, deleteCategory,
   getAllVenues, getVenueDetails, createVenue, updateVenueApproval, toggleVenueStatus, deleteVenue,
   getAllBookings, updateBookingStatus,
+  getContactMessages,
   getReports,
 } = require("../controllers/adminController");
 
@@ -52,5 +53,8 @@ router.delete("/venues/:venueId", deleteVenue);
 // Booking Management
 router.get("/bookings", getAllBookings);
 router.patch("/bookings/:bookingId/status", updateBookingStatus);
+
+// Contact Us messages
+router.get("/contact-messages", getContactMessages);
 
 module.exports = router;

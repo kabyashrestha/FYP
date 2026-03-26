@@ -4,6 +4,7 @@ const VenueCategory = require("../models/VenueCategory");
 const Booking = require("../models/Booking");
 const VendorApplication = require("../models/VendorApplication");
 const Vendor = require("../models/Vendor");
+const ContactMessage = require("../models/ContactMessage");
 const mongoose = require("mongoose");
 
 // ==================== DASHBOARD STATS ====================
@@ -377,9 +378,22 @@ const createVenue = async (req, res) => {
       contactPhone,
       contactEmail,
       mapLink,
+      menu: menuRaw,
       isApproved,
       isActive,
     } = req.body;
+
+    const normalizeMenu = (val) => {
+      if (!Array.isArray(val)) return [];
+      return val
+        .filter((m) => m && typeof m === "object")
+        .map((m) => ({
+          menuName: (m.menuName && String(m.menuName).trim()) || "",
+          menuPrice: Math.max(0, Number(m.menuPrice) || 0),
+        }))
+        .filter((m) => m.menuName.length > 0);
+    };
+    const menu = normalizeMenu(menuRaw);
 
     const vendorId =
       vendor ||
@@ -430,6 +444,7 @@ const createVenue = async (req, res) => {
       contactPhone: contactPhone || "",
       contactEmail: contactEmail || "",
       mapLink: mapLink?.trim() || "",
+      menu,
       isApproved: true,
       isActive: true,
     });
@@ -560,6 +575,17 @@ const updateBookingStatus = async (req, res) => {
   }
 };
 
+// ==================== CONTACT MESSAGES ====================
+const getContactMessages = async (req, res) => {
+  try {
+    const messages = await ContactMessage.find().sort({ createdAt: -1 });
+    res.json(messages);
+  } catch (error) {
+    console.error("Error fetching contact messages:", error);
+    res.status(500).json({ message: "Error fetching contact messages" });
+  }
+};
+
 // ==================== REPORTS ====================
 const getReports = async (req, res) => {
   try {
@@ -610,5 +636,6 @@ module.exports = {
   getAllCategories, createCategory, updateCategory, deleteCategory,
   getAllVenues, createVenue, getVenueDetails, updateVenueApproval, toggleVenueStatus, deleteVenue,
   getAllBookings, updateBookingStatus,
+  getContactMessages,
   getReports,
 };

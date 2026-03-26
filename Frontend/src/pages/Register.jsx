@@ -136,34 +136,34 @@ const Register = () => {
           className="w-full h-full bg-cover bg-center"
           style={{ backgroundImage: `url(${hotelInteriorImage})` }}
         >
-          <div className="absolute inset-0 bg-gradient-to-r from-[#1E40AF]/90 via-[#1E40AF]/80 to-transparent"></div>
-          <div className="relative z-10 h-full flex flex-col justify-center items-start p-12 text-white">
+          <div className="absolute inset-0" style={{ backgroundColor: "rgba(0, 0, 0, 0.35)" }}></div>
+          <div className="relative z-10 h-full flex flex-col justify-center items-start p-12">
             <div className="mb-8">
               <div className="flex items-center space-x-2 mb-6">
-                <div className="w-12 h-12 bg-gradient-to-br from-[#10B981] to-[#14B8A6] rounded-lg flex items-center justify-center">
-                  <span className="text-white font-bold text-2xl">L</span>
+                <div className="w-12 h-12 bg-white rounded-lg flex items-center justify-center border border-white/60">
+                  <span className="text-black font-bold text-2xl">L</span>
                 </div>
-                <span className="text-3xl font-bold">Lumina</span>
+                <span className="text-3xl font-bold !text-white">Lumina</span>
               </div>
-              <h2 className="text-4xl md:text-5xl font-bold mb-4 leading-tight">
+              <h2 className="text-4xl md:text-5xl font-bold mb-4 leading-tight !text-white">
                 Join Thousands of Happy Customers
               </h2>
-              <p className="text-xl text-gray-100 leading-relaxed max-w-md">
+              <p className="text-xl leading-relaxed max-w-md !text-white/95">
                 Create your account and start booking premium venues for your special events. Experience seamless booking with Lumina.
               </p>
             </div>
             <div className="space-y-4">
               <div className="flex items-center space-x-3">
-                <FaCheckCircle className="text-[#10B981]" size={20} />
-                <span>Secure and fast registration</span>
+                <FaCheckCircle className="!text-white" size={20} />
+                <span className="!text-white">Secure and fast registration</span>
               </div>
               <div className="flex items-center space-x-3">
-                <FaCheckCircle className="text-[#10B981]" size={20} />
-                <span>Access to premium venues</span>
+                <FaCheckCircle className="!text-white" size={20} />
+                <span className="!text-white">Access to premium venues</span>
               </div>
               <div className="flex items-center space-x-3">
-                <FaCheckCircle className="text-[#10B981]" size={20} />
-                <span>Exclusive deals and offers</span>
+                <FaCheckCircle className="!text-white" size={20} />
+                <span className="!text-white">Exclusive deals and offers</span>
               </div>
             </div>
           </div>

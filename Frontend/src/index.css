@@ -1,9 +1,10 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  font-family: system-ui, Avenir, Helvetica, Arial, sans-serif;
+  font-family: "Inter", system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
   line-height: 1.5;
   font-weight: 400;
 }
@@ -12,4 +13,160 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
+  background: #ffffff;
+  color: #000000;
+}
+
+@layer base {
+  /* 1) Text: black by default */
+  h1, h2, h3, h4, h5, h6,
+  p, span, label, li, small, strong, em, div {
+    color: #000000;
+  }
+
+  /* Keep errors red */
+  .text-red-500,
+  .text-red-600,
+  .text-red-700,
+  [class*="text-red-"] {
+    color: #dc2626 !important;
+  }
+
+  /* 2) Links */
+  a {
+    color: #000000;
+    text-decoration: none;
+  }
+  a:hover {
+    color: #222222;
+    text-decoration: underline;
+  }
+
+  /* 3) Inputs */
+  input,
+  textarea,
+  select {
+    border: 1px solid #000000 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: #6b7280 !important;
+  }
+  input:focus,
+  textarea:focus,
+  select:focus {
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.08);
+  }
+
+  /* 4) Buttons */
+  button {
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    border: 1px solid #000000;
+  }
+  button:hover {
+    background-color: #f5f5f5 !important;
+    color: #000000 !important;
+  }
+
+  button *,
+  button:hover * {
+    color: #000000 !important;
+  }
+}
+
+@layer utilities {
+  /* 5) Remove colorful gradients everywhere */
+  [class*="bg-gradient"] {
+    background-image: none !important;
+    background-color: #ffffff !important;
+  }
+
+  [class*="from-["],
+  [class*="to-["],
+  [class*="via-["] {
+    --tw-gradient-from: transparent !important;
+    --tw-gradient-to: transparent !important;
+    --tw-gradient-stops: transparent !important;
+  }
+
+  /* 6) Force blue/green/pink/etc text to black (except error reds above) */
+  [class*="text-blue-"],
+  [class*="text-green-"],
+  [class*="text-emerald-"],
+  [class*="text-teal-"],
+  [class*="text-cyan-"],
+  [class*="text-indigo-"],
+  [class*="text-violet-"],
+  [class*="text-purple-"],
+  [class*="text-pink-"],
+  [class*="text-orange-"],
+  [class*="text-yellow-"] {
+    color: #000000 !important;
+  }
+
+  /* 7) Force colored backgrounds to white/light-gray */
+  [class*="bg-blue-"],
+  [class*="bg-green-"],
+  [class*="bg-emerald-"],
+  [class*="bg-teal-"],
+  [class*="bg-cyan-"],
+  [class*="bg-indigo-"],
+  [class*="bg-violet-"],
+  [class*="bg-purple-"],
+  [class*="bg-pink-"],
+  [class*="bg-orange-"],
+  [class*="bg-yellow-"] {
+    background-color: #ffffff !important;
+  }
+
+  /* 8) Borders and cards */
+  [class*="border-"]:not([class*="border-red-"]) {
+    border-color: #e5e5e5 !important;
+  }
+  [class*="shadow-"] {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08) !important;
+  }
+
+  /* Keep solid black/white utility behavior */
+  .bg-black {
+    background-color: #000000 !important;
+  }
+  .text-white {
+    color: #ffffff !important;
+  }
+  .text-black {
+    color: #000000 !important;
+  }
+  .border-black {
+    border-color: #000000 !important;
+  }
+
+  /* Gradient-clip text becomes normal black text */
+  .bg-clip-text.text-transparent {
+    background-image: none !important;
+    color: #000000 !important;
+    -webkit-text-fill-color: #000000 !important;
+  }
+
+  /* Final override: keep all button labels black even with text-white classes */
+  button,
+  button:hover,
+  button:focus,
+  button:active,
+  button.bg-black,
+  button.hover\:bg-black:hover,
+  button[class*="bg-"],
+  button:hover[class*="bg-"],
+  button *,
+  button:hover *,
+  button:focus *,
+  button:active * {
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    -webkit-text-fill-color: #000000 !important;
+  }
 }

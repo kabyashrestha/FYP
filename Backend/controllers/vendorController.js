@@ -96,6 +96,24 @@ const getMyVenues = async (req, res) => {
   }
 };
 
+// GET /api/vendor/venues/:venueId - get single venue (vendor must own it)
+const getMyVenueById = async (req, res) => {
+  try {
+    const vendorId = req.user?.id;
+    if (!vendorId) return res.status(401).json({ message: "Authentication required" });
+    const { venueId } = req.params;
+
+    const venue = await Venue.findOne({ _id: venueId, vendor: vendorId })
+      .populate("category", "name icon")
+      .populate("vendor", "name email");
+    if (!venue) return res.status(404).json({ message: "Venue not found or access denied" });
+    res.json(venue);
+  } catch (error) {
+    console.error("Error fetching vendor venue:", error);
+    res.status(500).json({ message: "Error fetching venue" });
+  }
+};
+
 const createMyVenue = async (req, res) => {
   try {
     const vendorId = req.user?.id;
@@ -114,7 +132,19 @@ const createMyVenue = async (req, res) => {
       contactPhone,
       contactEmail,
       mapLink,
+      menu: menuRaw,
     } = req.body;
+
+    const normalizeMenu = (val) => {
+      if (!Array.isArray(val)) return [];
+      return val
+        .filter((m) => m && typeof m === "object")
+        .map((m) => ({
+          menuName: (m.menuName && String(m.menuName).trim()) || "",
+          menuPrice: Math.max(0, Number(m.menuPrice) || 0),
+        }))
+        .filter((m) => m.menuName.length > 0);
+    };
 
     const normalizeUrlArray = (val) => {
       if (Array.isArray(val)) return val.map((s) => String(s).trim()).filter(Boolean);
@@ -146,6 +176,7 @@ const createMyVenue = async (req, res) => {
     const catDoc = await VenueCategory.findById(categoryId);
     if (!catDoc) return res.status(400).json({ message: "Invalid category" });
 
+    const menu = normalizeMenu(menuRaw);
     const venue = await Venue.create({
       name: name.trim(),
       description: description || "",
@@ -160,6 +191,7 @@ const createMyVenue = async (req, res) => {
       contactPhone: contactPhone || "",
       contactEmail: contactEmail || "",
       mapLink: mapLink?.trim() || "",
+      menu,
       isApproved: false,
       isActive: true,
     });
@@ -183,6 +215,24 @@ const updateMyVenue = async (req, res) => {
     const venue = await Venue.findOne({ _id: venueId, vendor: vendorId });
     if (!venue) return res.status(404).json({ message: "Venue not found or access denied" });
 
+    const normalizeMenu = (val) => {
+      let arr = val;
+      if (typeof val === "string") {
+        try {
+          arr = JSON.parse(val);
+        } catch (e) {
+          return [];
+        }
+      }
+      if (!Array.isArray(arr)) return [];
+      return arr
+        .filter((m) => m && typeof m === "object")
+        .map((m) => ({
+          menuName: (m.menuName != null && String(m.menuName).trim()) ? String(m.menuName).trim() : "",
+          menuPrice: Math.max(0, Number(m.menuPrice) || 0),
+        }))
+        .filter((m) => m.menuName.length > 0);
+    };
     const allowed = [
       "name",
       "description",
@@ -195,6 +245,7 @@ const updateMyVenue = async (req, res) => {
       "contactPhone",
       "contactEmail",
       "mapLink",
+      "menu",
     ];
     const normalizeUrlArray = (val) => {
       if (Array.isArray(val)) return val.map((s) => String(s).trim()).filter(Boolean);
@@ -207,12 +258,18 @@ const updateMyVenue = async (req, res) => {
         if (key === "capacity" || key === "pricePerDay") updates[key] = Number(req.body[key]);
         else if (key === "images" || key === "amenities") updates[key] = normalizeUrlArray(req.body[key]);
         else if (key === "mapLink") updates[key] = typeof req.body[key] === "string" ? req.body[key].trim() : "";
+        else if (key === "menu") updates[key] = normalizeMenu(req.body[key]);
         else updates[key] = typeof req.body[key] === "string" ? req.body[key].trim() : req.body[key];
       }
     }
     updates.updatedAt = new Date();
 
-    const updated = await Venue.findByIdAndUpdate(venueId, updates, { new: true })
+    // Always apply menu when sent in body so it is persisted to DB
+    if (Object.prototype.hasOwnProperty.call(req.body, "menu")) {
+      updates.menu = normalizeMenu(req.body.menu);
+    }
+
+    const updated = await Venue.findByIdAndUpdate(venueId, { $set: updates }, { new: true, runValidators: true })
       .populate("category", "name")
       .populate("vendor", "name email");
     res.json({ message: "Venue updated", venue: updated });
@@ -269,6 +326,7 @@ const getMyBookings = async (req, res) => {
 module.exports = {
   submitApplication,
   getMyVenues,
+  getMyVenueById,
   createMyVenue,
   updateMyVenue,
   deleteMyVenue,

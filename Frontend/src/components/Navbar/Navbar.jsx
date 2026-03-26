@@ -94,6 +94,13 @@ const Navbar = () => {
                   Vendor Dashboard
                 </Link>
               )}
+              {/* My Bookings - all logged-in users */}
+              <Link
+                to="/user-dashboard"
+                className="px-5 py-2.5 rounded-lg border-2 border-[#1E40AF] text-[#1E40AF] font-semibold hover:bg-[#1E40AF] hover:text-white transition-all"
+              >
+                My Bookings
+              </Link>
               <button
                 type="button"
                 onClick={handleLogout}
@@ -105,7 +112,7 @@ const Navbar = () => {
           ) : (
             <Link
               to="/login"
-              className="px-6 py-2.5 rounded-lg bg-gradient-to-r from-[#1E40AF] to-[#2563EB] text-white font-semibold hover:from-[#1E3A8A] hover:to-[#1E40AF] transition-all shadow-lg hover:shadow-xl transform hover:-translate-y-0.5"
+              className="px-6 py-2.5 rounded-lg bg-black text-white font-semibold transition-all shadow-lg hover:shadow-xl transform hover:-translate-y-0.5"
             >
               Login
             </Link>
@@ -185,6 +192,13 @@ const Navbar = () => {
                     Vendor Dashboard
                   </Link>
                 )}
+                <Link
+                  to="/user-dashboard"
+                  className="mt-4 py-3 px-6 rounded-lg border-2 border-[#1E40AF] text-[#1E40AF] font-semibold text-center hover:bg-[#1E40AF] hover:text-white transition"
+                  onClick={() => setIsMobileMenuOpen(false)}
+                >
+                  My Bookings
+                </Link>
                 <button
                   type="button"
                   onClick={handleLogout}
@@ -196,7 +210,7 @@ const Navbar = () => {
             ) : (
               <Link
                 to="/login"
-                className="mt-4 py-3 px-6 rounded-lg bg-gradient-to-r from-[#1E40AF] to-[#2563EB] text-white font-semibold text-center hover:from-[#1E3A8A] hover:to-[#1E40AF] transition shadow-lg"
+                className="mt-4 py-3 px-6 rounded-lg bg-black text-white font-semibold text-center transition shadow-lg"
                 onClick={() => setIsMobileMenuOpen(false)}
               >
                 Login

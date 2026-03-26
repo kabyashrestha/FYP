@@ -1,7 +1,9 @@
 require("dotenv").config({ quiet: true });
 
 const app = require("./app");
+const http = require("http");
 const connectDB = require("./config/dbConfig"); 
+const { initSocket } = require("./socket");
 
 console.log("hello");
 
@@ -23,8 +25,11 @@ try {
 //MongoDB Connection (async, doesn't block server start)
 connectDB();
 
-//server starting
-const server = app.listen(port, () => {
+// server starting (attach Socket.IO to the same HTTP server)
+const server = http.createServer(app);
+initSocket(server);
+
+server.listen(port, () => {
   console.log(`Server is running on http://localhost:${port}`);
 });
 

@@ -14,6 +14,12 @@ const bookingSchema = new mongoose.Schema({
   eventDate: { type: Date, required: true },
   eventType: { type: String },
   guestCount: { type: Number },
+  checkInTime: { type: String },
+  checkOutTime: { type: String },
+
+  selectedMenu: { type: String },
+  menuPrice: { type: Number },
+  totalFoodCost: { type: Number },
   
   contactName: { type: String, required: true },
   contactPhone: { type: String, required: true },

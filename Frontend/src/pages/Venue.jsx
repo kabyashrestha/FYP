@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from "framer-motion";
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { SlidersHorizontal } from 'lucide-react';
+import { SlidersHorizontal, Scale } from 'lucide-react';
+import HotelCard from '../components/HotelCard';
+import { useCompare } from '../context/CompareContext';
 
 // Use relative URL so Vite proxy forwards to backend; fallback for when proxy isn't used
 const API_BASE = "/api/venues";
@@ -14,6 +16,19 @@ const venuesPerPage = 9;
 const Venue = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { selectedVenues, clearCompare, compareModeActive, setCompareModeActive } = useCompare();
+
+  const handleCompareHotelsClick = () => {
+    if (!compareModeActive) {
+      setCompareModeActive(true);
+      return;
+    }
+    if (selectedVenues.length > 0) {
+      navigate("/compare");
+      return;
+    }
+    setCompareModeActive(false);
+  };
   const cityParam = searchParams.get("city") || "";
   const guestsParam = parseInt(searchParams.get("guests"), 10) || 0;
   const checkInParam = searchParams.get("checkIn") || "";
@@ -117,6 +132,7 @@ const Venue = () => {
     : "";
 
   const hasSearchParams = checkInParam && guestsParam >= 1;
+  const searchState = hasSearchParams ? { date: checkInParam, travelers: guestsParam } : undefined;
 
   const filteredVenues = useMemo(() => {
     let list = venues.filter((v) => {
@@ -176,6 +192,42 @@ const Venue = () => {
           </p>
         </motion.div>
 
+        {/* Compare Hotels button - above Filters */}
+        <div className="mb-6 flex flex-wrap items-center gap-4">
+          <button
+            type="button"
+            onClick={handleCompareHotelsClick}
+            className={`flex items-center gap-2 px-6 py-3 rounded-xl font-semibold shadow-lg transition-all ${
+              compareModeActive && selectedVenues.length > 0
+                ? "bg-gradient-to-r from-[#1E40AF] to-[#10B981] text-white hover:shadow-xl"
+                : compareModeActive
+                ? "bg-[#10B981]/20 text-[#10B981] border-2 border-[#10B981] hover:bg-[#10B981]/30"
+                : "bg-white text-gray-700 border-2 border-gray-200 hover:border-[#1E40AF] hover:text-[#1E40AF]"
+            }`}
+          >
+            <Scale size={20} />
+            {compareModeActive && selectedVenues.length > 0
+              ? `Compare Hotels (${selectedVenues.length} selected)`
+              : "Compare Hotels"}
+          </button>
+          {compareModeActive && (
+            <>
+              <p className="text-gray-600 text-sm">
+                Select up to 3 venues on the cards below, then click Compare Hotels again to view comparison.
+              </p>
+              {selectedVenues.length > 0 && (
+                <button
+                  type="button"
+                  onClick={clearCompare}
+                  className="px-4 py-2 rounded-lg font-medium text-gray-600 hover:bg-gray-100 border border-gray-200"
+                >
+                  Clear selection
+                </button>
+              )}
+            </>
+          )}
+        </div>
+
         {/* Search results banner: venues with availability for X guests on date */}
         {hasSearchParams && (
           <motion.div
@@ -194,9 +246,10 @@ const Venue = () => {
           </motion.div>
         )}
 
-        {/* Filter Section */}
+        {/* Filter Section (below Compare Hotels) */}
         <div className="bg-white rounded-2xl shadow-lg border border-gray-100 p-6 mb-8">
           <button
+            type="button"
             onClick={() => setShowFilters(!showFilters)}
             className="flex items-center space-x-2 text-gray-700 hover:text-[#1E40AF] transition-colors font-semibold mb-4"
           >
@@ -276,48 +329,7 @@ const Venue = () => {
         ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-8">
           {currentVenues.map((venue) => (
-            <motion.div
-              key={venue._id}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              whileHover={{ y: -8 }}
-              className="bg-white rounded-2xl overflow-hidden shadow-lg hover:shadow-2xl transition-all duration-300 border border-gray-100 group cursor-pointer"
-              onClick={() => navigate(`/venue/${venue._id}`, { state: hasSearchParams ? { date: checkInParam, travelers: guestsParam } : undefined })}
-            >
-              {/* Image */}
-              <div className="relative overflow-hidden">
-                <img
-                  src={venue.images?.[0] || FALLBACK_IMAGE}
-                  alt={venue.name}
-                  className="w-full h-64 object-cover group-hover:scale-110 transition-transform duration-300"
-                  onError={(e) => { e.currentTarget.src = FALLBACK_IMAGE; }}
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
-              </div>
-
-              {/* Content */}
-              <div className="p-6">
-                <h3 className="text-xl font-bold text-gray-900 mb-2 group-hover:text-[#1E40AF] transition-colors">
-                  {venue.name}
-                </h3>
-                <p className="text-gray-600 text-sm mb-4">
-                  {venue.city}{venue.category?.name ? ` • ${venue.category.name}` : ""}
-                </p>
-
-                {/* Reserve Button */}
-                <motion.button
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.95 }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    navigate(`/venue/${venue._id}`, { state: hasSearchParams ? { date: checkInParam, travelers: guestsParam } : undefined });
-                  }}
-                  className="w-full bg-gradient-to-r from-[#1E40AF] to-[#10B981] text-white px-6 py-3 rounded-lg font-semibold shadow-lg hover:shadow-xl transition-all hover:from-[#1E3A8A] hover:to-[#059669]"
-                >
-                  Reserve Now
-                </motion.button>
-              </div>
-            </motion.div>
+            <HotelCard key={venue._id} venue={venue} searchState={searchState} />
           ))}
         </div>
         )}

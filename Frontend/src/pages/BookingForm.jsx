@@ -5,35 +5,45 @@ import axios from "axios";
 
 const API_BASE = "/api";
 
-// QR code image URL
-const qrCodeImage = "https://via.placeholder.com/300x300/1E40AF/FFFFFF?text=QR+Code";
-
 const BookingForm = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const bookingDetails = location.state;
 
+  const loggedInUser = (() => {
+    try {
+      const raw = sessionStorage.getItem("user");
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) {
+      return null;
+    }
+  })();
+
   const [formData, setFormData] = useState({
-    name: "",
-    email: "",
+    name: loggedInUser?.name ?? "",
+    email: loggedInUser?.email ?? "",
     phone: "",
     travelers: bookingDetails?.travelers || 1,
     date: bookingDetails?.date ? new Date(bookingDetails.date).toISOString().split("T")[0] : new Date().toISOString().split("T")[0],
-    time: bookingDetails?.time || "9:00 AM",
+    time: bookingDetails?.checkInTime || bookingDetails?.time || "9:00 AM",
+    checkInTime: bookingDetails?.checkInTime || bookingDetails?.time || "9:00 AM",
+    checkOutTime: bookingDetails?.checkOutTime || "11:00 AM",
     idImage: null,
     venueName: bookingDetails?.venueName || "",
     venueId: bookingDetails?.venueId || "",
   });
 
   const [paymentMethod, setPaymentMethod] = useState("bookNow");
-  const [paymentScreenshot, setPaymentScreenshot] = useState(null);
   const [pricePerTraveler] = useState(bookingDetails?.price || 0);
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [availability, setAvailability] = useState(null);
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
 
-  const totalPrice = formData.travelers * pricePerTraveler;
+  const totalPrice = bookingDetails?.total != null ? Number(bookingDetails.total) : (formData.travelers * pricePerTraveler);
+  const selectedMenu = bookingDetails?.selectedMenu || null;
+  const menuPrice = bookingDetails?.menuPrice != null ? Number(bookingDetails.menuPrice) : null;
+  const totalFoodCost = bookingDetails?.totalFoodCost != null ? Number(bookingDetails.totalFoodCost) : 0;
 
   useEffect(() => {
     if (!formData.venueId || !formData.date) {
@@ -84,13 +94,6 @@ const BookingForm = () => {
     }
   };
 
-  const handlePaymentScreenshotChange = (e) => {
-    setPaymentScreenshot(e.target.files[0]);
-    if (errors.paymentScreenshot) {
-      setErrors(prev => ({ ...prev, paymentScreenshot: "" }));
-    }
-  };
-
   const validateForm = () => {
     const newErrors = {};
 
@@ -118,10 +121,6 @@ const BookingForm = () => {
     if (!formData.venueId) {
       newErrors.venueId = "Please start from the venue page and click Book Now.";
     }
-    if (paymentMethod === "payNow" && !paymentScreenshot) {
-      newErrors.paymentScreenshot = "Payment screenshot is required for Pay Now option";
-    }
-
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -145,13 +144,76 @@ const BookingForm = () => {
       contactEmail: formData.email.trim(),
       contactPhone: formData.phone.trim(),
       eventDate: formData.date,
-      eventTime: formData.time,
+      eventTime: formData.checkInTime || formData.time,
+      checkInTime: formData.checkInTime || formData.time,
+      checkOutTime: formData.checkOutTime || "11:00 AM",
       guestCount: formData.travelers,
       totalAmount: totalPrice,
       specialRequests: paymentMethod === "payNow" ? "Payment: Pay Now (screenshot provided)" : "Payment: Book Now",
     };
+    if (selectedMenu) {
+      payload.selectedMenu = selectedMenu;
+      if (menuPrice != null) payload.menuPrice = menuPrice;
+      payload.totalFoodCost = totalFoodCost;
+    }
 
     try {
+      if (paymentMethod === "payNow") {
+        const amountInPaisa = Math.round(Number(totalPrice) * 100);
+        const createOrderId = () => `BOOK-${Date.now()}-${Math.floor(Math.random() * 1000000)}`;
+        let orderId = createOrderId();
+        const orderName = formData.venueName || "Venue Booking";
+        const returnUrl = `${window.location.origin}/payment/khalti/callback`;
+
+        const initiateKhalti = async (apiUrl, customOrderId) => axios.post(apiUrl, {
+          amount: amountInPaisa,
+          purchaseOrderId: customOrderId,
+          purchaseOrderName: orderName,
+          returnUrl,
+          websiteUrl: window.location.origin,
+          customerInfo: {
+            name: formData.name.trim(),
+            email: formData.email.trim(),
+            phone: formData.phone.trim(),
+          },
+        }, { headers });
+
+        let initResponse;
+        try {
+          initResponse = await initiateKhalti("/api/payments/khalti/initiate", orderId);
+        } catch (firstErr) {
+          if (firstErr.response?.status === 404 || firstErr.code === "ERR_NETWORK") {
+            initResponse = await initiateKhalti("http://127.0.0.1:3001/api/payments/khalti/initiate", orderId);
+          } else if (
+            String(firstErr?.response?.data?.message || "").toLowerCase().includes("similar request")
+          ) {
+            orderId = createOrderId();
+            initResponse = await initiateKhalti("/api/payments/khalti/initiate", orderId);
+          } else {
+            throw firstErr;
+          }
+        }
+
+        if (!initResponse?.data?.payment_url || !initResponse?.data?.pidx) {
+          throw new Error("Khalti payment URL not returned.");
+        }
+
+        const bookingPayloadForCallback = {
+          ...payload,
+          specialRequests: `Payment: Khalti (Pending) | Order: ${orderId}`,
+        };
+        sessionStorage.setItem(
+          "khaltiPendingBooking",
+          JSON.stringify({
+            pidx: initResponse.data.pidx,
+            bookingPayload: bookingPayloadForCallback,
+          })
+        );
+
+        window.location.href = initResponse.data.payment_url;
+        return;
+      }
+
       let apiUrl = "/api/bookings";
       let response;
       try {
@@ -166,11 +228,7 @@ const BookingForm = () => {
       }
 
       if (response.data.success) {
-        alert(
-          paymentMethod === "payNow"
-            ? "Booking submitted! Your payment will be verified shortly."
-            : "Booking submitted successfully! Please make payment before your visit."
-        );
+        alert("Booking submitted successfully! Please make payment before your visit.");
         navigate("/venue");
       } else {
         alert(`Booking failed: ${response.data.message || "Unknown error"}`);
@@ -237,7 +295,14 @@ const BookingForm = () => {
             </div>
             <div>
               <p className="text-sm text-gray-500 mb-1">Date & Time</p>
-              <p className="font-semibold">{new Date(formData.date).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })} at {formData.time}</p>
+              <p className="font-semibold">
+                {new Date(formData.date).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
+                {formData.checkInTime || formData.checkOutTime ? (
+                  <> · Check-in {formData.checkInTime || formData.time} · Check-out {formData.checkOutTime || "—"}</>
+                ) : (
+                  <> at {formData.time}</>
+                )}
+              </p>
             </div>
             <div>
               <p className="text-sm text-gray-500 mb-1">Travelers</p>
@@ -247,12 +312,38 @@ const BookingForm = () => {
               <p className="text-sm text-gray-500 mb-1">Price per Person</p>
               <p className="font-semibold">NPR {pricePerTraveler.toLocaleString()}</p>
             </div>
+            {selectedMenu && (
+              <>
+                <div>
+                  <p className="text-sm text-gray-500 mb-1">Selected Menu</p>
+                  <p className="font-semibold">{selectedMenu}</p>
+                </div>
+                <div>
+                  <p className="text-sm text-gray-500 mb-1">Food Cost</p>
+                  <p className="font-semibold">NPR {totalFoodCost.toLocaleString()}</p>
+                </div>
+              </>
+            )}
           </div>
-          <div className="mt-4 pt-4 border-t border-gray-200 flex justify-between items-center">
-            <span className="text-lg font-semibold text-gray-900">Total Amount</span>
-            <span className="text-3xl font-bold bg-gradient-to-r from-[#1E40AF] to-[#10B981] bg-clip-text text-transparent">
-              NPR {totalPrice.toLocaleString()}
-            </span>
+          <div className="mt-4 pt-4 border-t border-gray-200 space-y-2">
+            {selectedMenu && (
+              <div className="flex justify-between text-gray-600">
+                <span>Venue</span>
+                <span>NPR {(formData.travelers * pricePerTraveler).toLocaleString()}</span>
+              </div>
+            )}
+            {selectedMenu && (
+              <div className="flex justify-between text-gray-600">
+                <span>Food</span>
+                <span>NPR {totalFoodCost.toLocaleString()}</span>
+              </div>
+            )}
+            <div className="flex justify-between items-center pt-2 border-t border-gray-200">
+              <span className="text-lg font-semibold text-gray-900">Total Amount</span>
+              <span className="text-3xl font-bold bg-gradient-to-r from-[#1E40AF] to-[#10B981] bg-clip-text text-transparent">
+                NPR {totalPrice.toLocaleString()}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -352,21 +443,36 @@ const BookingForm = () => {
                   />
                 </div>
 
-                {/* Time Field */}
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
-                    <FaClock className="text-[#1E40AF]" size={14} />
-                    Time
-                  </label>
-                  <input
-                    type="text"
-                    name="time"
-                    value={formData.time}
-                    onChange={handleInputChange}
-                    required
-                    className="w-full px-4 py-3 bg-gray-50 border-2 border-gray-200 rounded-lg focus:border-[#1E40AF] focus:outline-none transition-colors"
-                    placeholder="9:00 AM"
-                  />
+                {/* Check-in & Check-out Time */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
+                      <FaClock className="text-[#1E40AF]" size={14} />
+                      Check-in time
+                    </label>
+                    <input
+                      type="text"
+                      name="checkInTime"
+                      value={formData.checkInTime || formData.time}
+                      onChange={handleInputChange}
+                      className="w-full px-4 py-3 bg-gray-50 border-2 border-gray-200 rounded-lg focus:border-[#1E40AF] focus:outline-none transition-colors"
+                      placeholder="9:00 AM"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
+                      <FaClock className="text-[#10B981]" size={14} />
+                      Check-out time
+                    </label>
+                    <input
+                      type="text"
+                      name="checkOutTime"
+                      value={formData.checkOutTime}
+                      onChange={handleInputChange}
+                      className="w-full px-4 py-3 bg-gray-50 border-2 border-gray-200 rounded-lg focus:border-[#1E40AF] focus:outline-none transition-colors"
+                      placeholder="11:00 AM"
+                    />
+                  </div>
                 </div>
 
                 {/* Travelers Field */}
@@ -500,68 +606,15 @@ const BookingForm = () => {
                 <div className="bg-gradient-to-br from-yellow-50 to-amber-50 border-2 border-yellow-200 rounded-xl p-6">
                   <h3 className="font-bold text-yellow-900 mb-4 flex items-center gap-2">
                     <FaCreditCard className="text-yellow-700" />
-                    Payment Instructions
+                    Khalti Payment
                   </h3>
-                  
-                  {/* QR Code Display */}
-                  <div className="flex flex-col items-center mb-6">
-                    <p className="text-sm text-yellow-800 mb-3 font-medium">Scan this QR code to make payment:</p>
-                    <div className="bg-white p-4 rounded-lg shadow-md">
-                      <img 
-                        src={qrCodeImage} 
-                        alt="Payment QR Code" 
-                        className="w-48 h-48 object-contain"
-                      />
-                    </div>
-                    <p className="text-sm text-yellow-700 mt-3">Or use the bank details below:</p>
-                  </div>
-                  
-                  <div className="bg-white rounded-lg p-4 mb-4">
-                    <div className="space-y-2 text-sm text-gray-700">
-                      <div className="flex justify-between">
-                        <span className="font-semibold">Bank:</span>
-                        <span>Global IME Bank</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="font-semibold">Account Number:</span>
-                        <span>1234567890</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="font-semibold">Account Name:</span>
-                        <span>Lumina Booking Inc.</span>
-                      </div>
-                      <div className="flex justify-between pt-2 border-t border-gray-200">
-                        <span className="font-bold text-lg">Amount:</span>
-                        <span className="font-bold text-lg text-[#1E40AF]">NPR {totalPrice.toLocaleString()}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-semibold text-yellow-900 mb-2">
-                      Upload Payment Screenshot
-                    </label>
-                    <div className="border-2 border-dashed border-yellow-300 rounded-lg p-6 text-center hover:border-yellow-400 transition-colors bg-white">
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handlePaymentScreenshotChange}
-                        required
-                        className="hidden"
-                        id="paymentScreenshot"
-                      />
-                      <label
-                        htmlFor="paymentScreenshot"
-                        className="cursor-pointer flex flex-col items-center gap-2"
-                      >
-                        <FaCreditCard className="text-4xl text-yellow-600" />
-                        <span className="text-yellow-800">
-                          {paymentScreenshot ? paymentScreenshot.name : "Click to upload payment screenshot"}
-                        </span>
-                        <span className="text-sm text-yellow-700">PNG, JPG, GIF up to 10MB</span>
-                      </label>
-                    </div>
-                    {errors.paymentScreenshot && <p className="text-red-500 text-sm mt-1">{errors.paymentScreenshot}</p>}
+                  <p className="text-sm text-yellow-800">
+                    You will be redirected to Khalti's secure payment page. After successful payment,
+                    you will return here and your booking will be automatically confirmed.
+                  </p>
+                  <div className="mt-4 flex justify-between pt-2 border-t border-yellow-200">
+                    <span className="font-bold text-lg">Amount:</span>
+                    <span className="font-bold text-lg text-[#1E40AF]">NPR {totalPrice.toLocaleString()}</span>
                   </div>
                 </div>
               </div>

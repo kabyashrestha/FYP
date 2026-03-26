@@ -8,6 +8,10 @@ const adminRoutes = require("./routes/adminRoutes");
 const venueRoutes = require("./routes/venueRoutes");
 const vendorRoutes = require("./routes/vendorRoutes");
 const bookingRoutes = require("./routes/bookingRoutes");
+const paymentRoutes = require("./routes/paymentRoutes");
+const chatRoutes = require("./routes/chatRoutes");
+const supportChatRoutes = require("./routes/supportChatRoutes");
+const contactRoutes = require("./routes/contactRoutes");
 const { register, login } = require("./controllers/authController");
 
 const app = express();
@@ -52,6 +56,15 @@ app.use("/api/vendor", vendorRoutes);
 
 // Public booking (create) - optional auth
 app.use("/api/bookings", bookingRoutes);
+app.use("/api/payments", paymentRoutes);
+app.use("/api/contact", contactRoutes);
+
+// Real-time chat APIs
+app.use("/api/chat", chatRoutes);
+console.log("Mounted chat routes at /api/chat");
+
+// Global support chat APIs (admin <-> users)
+app.use("/api/support", supportChatRoutes);
 
 // Admin API routes (protected)
 //This line connect all the admin endpoints to the adminRoutes file

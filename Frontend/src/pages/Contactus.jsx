@@ -17,12 +17,28 @@ const ContactUs = () => {
     }));
   };
 
-  const handleSubmit = (e) => {
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    console.log('Form submitted:', formData);
-    // Here you would typically send the data to your backend
-    alert('Thank you for your message! We will get back to you soon.');
-    setFormData({ name: '', email: '', message: '' });
+    setSubmitting(true);
+    try {
+      const res = await fetch("http://127.0.0.1:3001/api/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(formData),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.message || "Failed to send message");
+      }
+      alert('Thank you for your message! We will get back to you soon.');
+      setFormData({ name: '', email: '', message: '' });
+    } catch (error) {
+      alert(error?.message || "Failed to send message");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -32,12 +48,12 @@ const ContactUs = () => {
         className="relative h-96 w-full bg-cover bg-center flex items-center justify-center"
         style={{ backgroundImage: `url(${image})` }}
       >
-        <div className="absolute inset-0 bg-gradient-to-r from-[#1E40AF]/80 to-[#10B981]/80"></div>
+        <div className="absolute inset-0" style={{ backgroundColor: "rgba(255, 255, 255, 0.35)" }}></div>
         <div className="relative z-10 text-center px-4">
-          <h1 className="text-white text-5xl md:text-6xl font-bold mb-4">
+          <h1 className="text-black text-5xl md:text-6xl font-bold mb-4">
             Get in Touch
           </h1>
-          <p className="text-white text-xl">We'd love to hear from you</p>
+          <p className="text-black text-xl">We'd love to hear from you</p>
         </div>
       </div>
 
@@ -80,7 +96,6 @@ const ContactUs = () => {
                   name="name"
                   value={formData.name}
                   onChange={handleChange}
-                  placeholder="John Doe"
                   className="w-full p-4 border-2 border-gray-200 rounded-lg focus:border-[#1E40AF] focus:outline-none transition-colors"
                   required
                 />
@@ -92,7 +107,6 @@ const ContactUs = () => {
                   name="email"
                   value={formData.email}
                   onChange={handleChange}
-                  placeholder="john@example.com"
                   className="w-full p-4 border-2 border-gray-200 rounded-lg focus:border-[#1E40AF] focus:outline-none transition-colors"
                   required
                 />
@@ -112,9 +126,10 @@ const ContactUs = () => {
               <div>
                 <button
                   type="submit"
+                  disabled={submitting}
                   className="w-full bg-gradient-to-r from-[#1E40AF] to-[#10B981] text-white py-4 px-6 rounded-lg hover:from-[#1E3A8A] hover:to-[#059669] transition-all shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 text-lg font-semibold"
                 >
-                  Send Message
+                  {submitting ? "Sending..." : "Send Message"}
                 </button>
               </div>
             </form>

@@ -5,6 +5,7 @@ const { uploadVendorDocument } = require("../config/multer");
 const {
   submitApplication,
   getMyVenues,
+  getMyVenueById,
   createMyVenue,
   updateMyVenue,
   deleteMyVenue,
@@ -28,6 +29,7 @@ router.post(
 
 // Vendor-only routes (require role vendor)
 router.get("/venues", vendorMiddleware, getMyVenues);
+router.get("/venues/:venueId", vendorMiddleware, getMyVenueById);
 router.get("/bookings", vendorMiddleware, getMyBookings);
 router.post("/venues", vendorMiddleware, createMyVenue);
 router.patch("/venues/:venueId", vendorMiddleware, updateMyVenue);

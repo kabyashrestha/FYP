@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import {
   FaBuilding,
@@ -12,6 +12,7 @@ import {
 
 const API_VENDOR = "http://127.0.0.1:3001/api/vendor";
 const API_VENUES = "http://127.0.0.1:3001/api/venues";
+const API_CHAT = "http://127.0.0.1:3001/api/chat";
 
 const getToken = () => sessionStorage.getItem("token");
 
@@ -40,9 +41,16 @@ const VendorDashboard = () => {
     contactPhone: "",
     contactEmail: "",
     mapLink: "",
+    menuItems: [],
+    menuNameInput: "",
+    menuPriceInput: "",
   });
   const navigate = useNavigate();
   const user = JSON.parse(sessionStorage.getItem("user") || "{}");
+  const formRef = useRef(form);
+  useEffect(() => {
+    formRef.current = form;
+  }, [form]);
 
   useEffect(() => {
     fetchVenues();
@@ -115,6 +123,9 @@ const VendorDashboard = () => {
       contactPhone: "",
       contactEmail: "",
       mapLink: "",
+      menuItems: [],
+      menuNameInput: "",
+      menuPriceInput: "",
     });
     setFormError("");
     setShowForm(true);
@@ -137,9 +148,33 @@ const VendorDashboard = () => {
       contactPhone: venue.contactPhone || "",
       contactEmail: venue.contactEmail || "",
       mapLink: venue.mapLink || "",
+      menuItems: Array.isArray(venue.menu) && venue.menu.length ? venue.menu.map((m) => ({ menuName: m.menuName || "", menuPrice: Number(m.menuPrice) || 0 })) : [],
+      menuNameInput: "",
+      menuPriceInput: "",
     });
     setFormError("");
     setShowForm(true);
+  };
+
+  const addMenuItem = () => {
+    setForm((prev) => {
+      const name = (prev.menuNameInput || "").trim();
+      const price = Math.max(0, Number(prev.menuPriceInput) || 0);
+      if (!name) return prev;
+      return {
+        ...prev,
+        menuItems: [...(prev.menuItems || []), { menuName: name, menuPrice: price }],
+        menuNameInput: "",
+        menuPriceInput: "",
+      };
+    });
+  };
+
+  const removeMenuItem = (index) => {
+    setForm((prev) => ({
+      ...prev,
+      menuItems: (prev.menuItems || []).filter((_, i) => i !== index),
+    }));
   };
 
   const closeForm = () => {
@@ -148,40 +183,131 @@ const VendorDashboard = () => {
     setFormError("");
   };
 
-  const buildPayload = () => {
-    const images = (form.imageUrls || [])
+  const buildPayload = (formState) => {
+    const f = formState ?? formRef.current ?? form;
+    const images = (f.imageUrls || [])
       .map((s) => (s && String(s).trim()) || "")
       .filter(Boolean);
-    const amenities = form.amenitiesCsv
+    const amenities = (f.amenitiesCsv || "")
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
+    const menuItems = f.menuItems || [];
+    const menu = menuItems
+      .map((m) => ({ menuName: (m.menuName || "").trim(), menuPrice: Math.max(0, Number(m.menuPrice) || 0) }))
+      .filter((m) => m.menuName.length > 0);
     return {
-      name: form.name.trim(),
-      description: form.description.trim(),
-      address: form.address.trim(),
-      city: form.city.trim(),
-      category: form.category || undefined,
-      capacity: Number(form.capacity),
-      pricePerDay: Number(form.pricePerDay),
+      name: (f.name || "").trim(),
+      description: (f.description || "").trim(),
+      address: (f.address || "").trim(),
+      city: (f.city || "").trim(),
+      category: f.category || undefined,
+      capacity: Number(f.capacity),
+      pricePerDay: Number(f.pricePerDay),
       images,
       amenities,
-      contactPhone: form.contactPhone.trim(),
-      contactEmail: form.contactEmail.trim(),
-      mapLink: form.mapLink?.trim() || "",
+      contactPhone: (f.contactPhone || "").trim(),
+      contactEmail: (f.contactEmail || "").trim(),
+      mapLink: (f.mapLink || "").trim(),
+      menu,
     };
+  };
+
+  const readFileAsDataURL = (file) =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error("Failed to read file"));
+      reader.readAsDataURL(file);
+    });
+
+  const compressImageFile = async (file) => {
+    const originalDataUrl = await readFileAsDataURL(file);
+    try {
+      const img = new Image();
+      img.src = originalDataUrl;
+      await new Promise((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error("Failed to decode image"));
+      });
+
+      const maxDim = 700;
+      const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+      const targetW = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+      const targetH = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+
+      const canvas = document.createElement("canvas");
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas context not available");
+
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+      return canvas.toDataURL("image/jpeg", 0.7);
+    } catch {
+      return originalDataUrl;
+    }
+  };
+
+  const handlePhotoFiles = async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    const allowed = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+    const validFiles = files.filter((f) => allowed.has((f.type || "").toLowerCase()));
+    if (validFiles.length === 0) {
+      setFormError("Please select JPEG, JPG, PNG, or WebP images.");
+      e.target.value = "";
+      return;
+    }
+
+    const tooLarge = validFiles.find((f) => f.size > 5 * 1024 * 1024);
+    if (tooLarge) {
+      setFormError("Each uploaded image must be under 5MB.");
+      e.target.value = "";
+      return;
+    }
+
+    try {
+      setFormError("");
+      const dataUrls = await Promise.all(
+        validFiles.slice(0, IMAGE_SLOTS).map((f) => compressImageFile(f))
+      );
+      setForm((prev) => {
+        const next = [...(prev.imageUrls || Array(IMAGE_SLOTS).fill(""))].slice(0, IMAGE_SLOTS);
+        let slot = 0;
+        for (const url of dataUrls) {
+          while (slot < next.length && next[slot]) slot++;
+          if (slot >= next.length) break;
+          next[slot] = url;
+          slot++;
+        }
+        return { ...prev, imageUrls: next };
+      });
+    } catch (err) {
+      setFormError(err?.message || "Failed to process uploaded photos.");
+    } finally {
+      e.target.value = "";
+    }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setFormError("");
-    if (!form.name?.trim() || !form.address?.trim() || !form.city?.trim() || !form.capacity || !form.pricePerDay) {
+    const currentForm = formRef.current;
+    if (!currentForm.name?.trim() || !currentForm.address?.trim() || !currentForm.city?.trim() || !currentForm.capacity || !currentForm.pricePerDay) {
       setFormError("Name, address, city, capacity, and price per day are required.");
       return;
     }
     setSubmitting(true);
     try {
-      const payload = buildPayload();
+      const payload = buildPayload(currentForm);
+      // Always send menu array so backend can persist it to DB
+      const menuItems = (currentForm.menuItems || [])
+        .map((m) => ({ menuName: (m.menuName || "").trim(), menuPrice: Math.max(0, Number(m.menuPrice) || 0) }))
+        .filter((m) => (m.menuName || "").length > 0);
+      payload.menu = menuItems;
+
       if (editingVenue) {
         const res = await fetch(`${API_VENDOR}/venues/${editingVenue._id}`, {
           method: "PATCH",
@@ -281,6 +407,7 @@ const VendorDashboard = () => {
             <FaCalendarCheck size={18} />
             <span>Bookings</span>
           </button>
+
         </nav>
         <div className="absolute bottom-0 w-full p-4 border-t border-slate-700">
           <div className="px-4 py-3 mb-2 bg-slate-700/30 rounded-xl">
@@ -312,6 +439,7 @@ const VendorDashboard = () => {
               <p className="text-slate-500 mt-1">Bookings for your venues</p>
             </div>
           )}
+
           {activeTab === "bookings" ? (
             loadingBookings ? (
               <div className="flex justify-center py-16">
@@ -454,7 +582,7 @@ const VendorDashboard = () => {
                 {formError}
               </div>
             )}
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} className="space-y-4" noValidate>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1">Name *</label>
@@ -530,7 +658,21 @@ const VendorDashboard = () => {
                   />
                 </div>
                 <div className="md:col-span-2">
-                  <label className="block text-sm font-medium text-slate-700 mb-1">More photos (up to 10 image URLs)</label>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    More photos (up to 10): upload files or paste image URLs
+                  </label>
+                  <div className="mb-3">
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/jpg,image/png,image/webp"
+                      multiple
+                      onChange={handlePhotoFiles}
+                      className="w-full text-sm text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:font-medium hover:file:bg-slate-200"
+                    />
+                    <p className="mt-1 text-xs text-slate-500">
+                      You can upload images from device, and also paste external image URLs below.
+                    </p>
+                  </div>
                   <div className="space-y-2">
                     {(form.imageUrls || Array(10).fill("")).slice(0, IMAGE_SLOTS).map((url, i) => (
                       <input
@@ -583,6 +725,47 @@ const VendorDashboard = () => {
                     className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
                     placeholder="Paste Google Maps link or embed URL (Share → Embed a map)"
                   />
+                </div>
+                <div className="md:col-span-2 border-t border-slate-200 pt-4">
+                  <label className="block text-sm font-medium text-slate-700 mb-2">🍽 Add Food Menu</label>
+                  <div className="flex gap-2 flex-wrap items-end">
+                    <input
+                      type="text"
+                      value={form.menuNameInput || ""}
+                      onChange={(e) => setForm({ ...form, menuNameInput: e.target.value })}
+                      className="flex-1 min-w-[140px] px-4 py-2 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
+                      placeholder="Menu name (e.g. Buffet Package)"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      step={1}
+                      value={form.menuPriceInput ?? ""}
+                      onChange={(e) => setForm({ ...form, menuPriceInput: e.target.value })}
+                      className="w-28 px-4 py-2 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
+                      placeholder="Price"
+                    />
+                    <button
+                      type="button"
+                      onClick={addMenuItem}
+                      className="px-4 py-2 bg-slate-700 text-white rounded-xl hover:bg-slate-600 font-medium text-sm"
+                    >
+                      Add Menu
+                    </button>
+                  </div>
+                  {(form.menuItems || []).length > 0 && (
+                    <ul className="mt-3 space-y-2">
+                      {form.menuItems.map((item, index) => (
+                        <li key={index} className="flex items-center justify-between py-2 px-3 bg-slate-50 rounded-lg">
+                          <span className="font-medium text-slate-800">{item.menuName}</span>
+                          <span className="text-slate-600">NPR {Number(item.menuPrice).toLocaleString()}</span>
+                          <button type="button" onClick={() => removeMenuItem(index)} className="text-red-600 hover:text-red-700 text-sm font-medium">
+                            Remove
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               </div>
               <div className="flex gap-3 pt-2">
