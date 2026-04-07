@@ -4,6 +4,15 @@ import { FaUser, FaEnvelope, FaPhone, FaUsers, FaCalendarAlt, FaClock, FaIdCard,
 import axios from "axios";
 
 const API_BASE = "/api";
+const ROOM_TYPE_LABELS = {
+  single: "Single",
+  double: "Double",
+  twin: "Twin",
+  triple: "Triple",
+  deluxe: "Deluxe",
+  executive: "Executive",
+  suite: "Suites",
+};
 
 const BookingForm = () => {
   const location = useLocation();
@@ -27,7 +36,7 @@ const BookingForm = () => {
     date: bookingDetails?.date ? new Date(bookingDetails.date).toISOString().split("T")[0] : new Date().toISOString().split("T")[0],
     time: bookingDetails?.checkInTime || bookingDetails?.time || "9:00 AM",
     checkInTime: bookingDetails?.checkInTime || bookingDetails?.time || "9:00 AM",
-    checkOutTime: bookingDetails?.checkOutTime || "11:00 AM",
+    checkOutTime: bookingDetails?.isBanquetVenue ? "" : bookingDetails?.checkOutTime || "11:00 AM",
     idImage: null,
     venueName: bookingDetails?.venueName || "",
     venueId: bookingDetails?.venueId || "",
@@ -40,10 +49,15 @@ const BookingForm = () => {
   const [availability, setAvailability] = useState(null);
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
 
+  const isBanquetVenue = Boolean(bookingDetails?.isBanquetVenue);
+  const banquetGuestCount = Math.max(1, Number(bookingDetails?.guestCount) || 1);
   const totalPrice = bookingDetails?.total != null ? Number(bookingDetails.total) : (formData.travelers * pricePerTraveler);
-  const selectedMenu = bookingDetails?.selectedMenu || null;
-  const menuPrice = bookingDetails?.menuPrice != null ? Number(bookingDetails.menuPrice) : null;
-  const totalFoodCost = bookingDetails?.totalFoodCost != null ? Number(bookingDetails.totalFoodCost) : 0;
+  const selectedMenu = isBanquetVenue ? null : bookingDetails?.selectedMenu || null;
+  const menuPrice = isBanquetVenue ? null : bookingDetails?.menuPrice != null ? Number(bookingDetails.menuPrice) : null;
+  const totalFoodCost = isBanquetVenue ? 0 : bookingDetails?.totalFoodCost != null ? Number(bookingDetails.totalFoodCost) : 0;
+  const selectedRoomType = isBanquetVenue ? "" : bookingDetails?.selectedRoomType || "";
+  const partyTypeRequired = Boolean(bookingDetails?.partyTypeRequired);
+  const partyType = typeof bookingDetails?.partyType === "string" ? bookingDetails.partyType.trim() : "";
 
   useEffect(() => {
     if (!formData.venueId || !formData.date) {
@@ -89,8 +103,12 @@ const BookingForm = () => {
       [name]: files ? files[0] : value
     }));
     // Clear error when user starts typing
-    if (errors[name]) {
-      setErrors(prev => ({ ...prev, [name]: "" }));
+    if (errors[name] || (name === "date" && errors.availability)) {
+      setErrors((prev) => {
+        const next = { ...prev, [name]: "" };
+        if (name === "date") delete next.availability;
+        return next;
+      });
     }
   };
 
@@ -110,16 +128,25 @@ const BookingForm = () => {
     } else if (!/^\d{10,15}$/.test(formData.phone)) {
       newErrors.phone = "Invalid phone number";
     }
-    if (formData.travelers < 1) {
-      newErrors.travelers = "At least 1 traveler required";
-    }
-    if (availability && availability.remaining !== null && formData.travelers > availability.remaining) {
-      newErrors.travelers = availability.remaining === 0
+    if (!isBanquetVenue) {
+      if (formData.travelers < 1) {
+        newErrors.travelers = "At least 1 traveler required";
+      }
+      if (availability && availability.remaining !== null && formData.travelers > availability.remaining) {
+        newErrors.travelers = availability.remaining === 0
+          ? "The hotel is fully booked for this date. Please choose another date."
+          : `Only ${availability.remaining} spot${availability.remaining === 1 ? "" : "s"} left for this date.`;
+      }
+    } else if (availability && availability.remaining !== null && banquetGuestCount > availability.remaining) {
+      newErrors.availability = availability.remaining === 0
         ? "The hotel is fully booked for this date. Please choose another date."
-        : `Only ${availability.remaining} spot${availability.remaining === 1 ? "" : "s"} left for this date.`;
+        : `Not enough capacity for this date (${availability.remaining} spot${availability.remaining === 1 ? "" : "s"} left).`;
     }
     if (!formData.venueId) {
       newErrors.venueId = "Please start from the venue page and click Book Now.";
+    }
+    if (partyTypeRequired && !partyType) {
+      newErrors.partyType = "Party type is required. Go back to the venue page and select one under food packages.";
     }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -146,15 +173,20 @@ const BookingForm = () => {
       eventDate: formData.date,
       eventTime: formData.checkInTime || formData.time,
       checkInTime: formData.checkInTime || formData.time,
-      checkOutTime: formData.checkOutTime || "11:00 AM",
-      guestCount: formData.travelers,
+      checkOutTime: isBanquetVenue ? "" : formData.checkOutTime || "11:00 AM",
+      selectedRoomType: selectedRoomType || undefined,
+      roomPrice: Number(pricePerTraveler) || 0,
+      guestCount: isBanquetVenue ? banquetGuestCount : formData.travelers,
       totalAmount: totalPrice,
       specialRequests: paymentMethod === "payNow" ? "Payment: Pay Now (screenshot provided)" : "Payment: Book Now",
     };
-    if (selectedMenu) {
+    if (selectedMenu && !isBanquetVenue) {
       payload.selectedMenu = selectedMenu;
       if (menuPrice != null) payload.menuPrice = menuPrice;
       payload.totalFoodCost = totalFoodCost;
+    }
+    if (partyTypeRequired || partyType) {
+      payload.partyType = partyType;
     }
 
     try {
@@ -297,22 +329,38 @@ const BookingForm = () => {
               <p className="text-sm text-gray-500 mb-1">Date & Time</p>
               <p className="font-semibold">
                 {new Date(formData.date).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
-                {formData.checkInTime || formData.checkOutTime ? (
+                {isBanquetVenue ? (
+                  <> · Event start {formData.checkInTime || formData.time}</>
+                ) : formData.checkInTime || formData.checkOutTime ? (
                   <> · Check-in {formData.checkInTime || formData.time} · Check-out {formData.checkOutTime || "—"}</>
                 ) : (
                   <> at {formData.time}</>
                 )}
               </p>
             </div>
+            {!isBanquetVenue && (
+              <div>
+                <p className="text-sm text-gray-500 mb-1">Travelers</p>
+                <p className="font-semibold">{formData.travelers} {formData.travelers === 1 ? 'Person' : 'People'}</p>
+              </div>
+            )}
             <div>
-              <p className="text-sm text-gray-500 mb-1">Travelers</p>
-              <p className="font-semibold">{formData.travelers} {formData.travelers === 1 ? 'Person' : 'People'}</p>
-            </div>
-            <div>
-              <p className="text-sm text-gray-500 mb-1">Price per Person</p>
+              <p className="text-sm text-gray-500 mb-1">{isBanquetVenue ? "Price per day" : "Price per Person"}</p>
               <p className="font-semibold">NPR {pricePerTraveler.toLocaleString()}</p>
             </div>
-            {selectedMenu && (
+            {selectedRoomType && (
+              <div>
+                <p className="text-sm text-gray-500 mb-1">Room Type</p>
+                <p className="font-semibold">{ROOM_TYPE_LABELS[selectedRoomType] || selectedRoomType}</p>
+              </div>
+            )}
+            {partyType && (
+              <div>
+                <p className="text-sm text-gray-500 mb-1">Party type</p>
+                <p className="font-semibold">{partyType}</p>
+              </div>
+            )}
+            {!isBanquetVenue && selectedMenu && (
               <>
                 <div>
                   <p className="text-sm text-gray-500 mb-1">Selected Menu</p>
@@ -326,13 +374,19 @@ const BookingForm = () => {
             )}
           </div>
           <div className="mt-4 pt-4 border-t border-gray-200 space-y-2">
-            {selectedMenu && (
+            {isBanquetVenue && (
+              <div className="flex justify-between text-gray-600">
+                <span>Venue (per day)</span>
+                <span>NPR {totalPrice.toLocaleString()}</span>
+              </div>
+            )}
+            {!isBanquetVenue && selectedMenu && (
               <div className="flex justify-between text-gray-600">
                 <span>Venue</span>
                 <span>NPR {(formData.travelers * pricePerTraveler).toLocaleString()}</span>
               </div>
             )}
-            {selectedMenu && (
+            {!isBanquetVenue && selectedMenu && (
               <div className="flex justify-between text-gray-600">
                 <span>Food</span>
                 <span>NPR {totalFoodCost.toLocaleString()}</span>
@@ -344,6 +398,9 @@ const BookingForm = () => {
                 NPR {totalPrice.toLocaleString()}
               </span>
             </div>
+            {errors.partyType && (
+              <p className="text-red-600 text-sm mt-3">{errors.partyType}</p>
+            )}
           </div>
         </div>
 
@@ -443,12 +500,12 @@ const BookingForm = () => {
                   />
                 </div>
 
-                {/* Check-in & Check-out Time */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Check-in (banquet: event start only; hotels: check-in + check-out) */}
+                <div className={`grid gap-4 ${isBanquetVenue ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2"}`}>
                   <div>
                     <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
                       <FaClock className="text-[#1E40AF]" size={14} />
-                      Check-in time
+                      {isBanquetVenue ? "Event start time" : "Check-in time"}
                     </label>
                     <input
                       type="text"
@@ -459,41 +516,44 @@ const BookingForm = () => {
                       placeholder="9:00 AM"
                     />
                   </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
-                      <FaClock className="text-[#10B981]" size={14} />
-                      Check-out time
-                    </label>
-                    <input
-                      type="text"
-                      name="checkOutTime"
-                      value={formData.checkOutTime}
-                      onChange={handleInputChange}
-                      className="w-full px-4 py-3 bg-gray-50 border-2 border-gray-200 rounded-lg focus:border-[#1E40AF] focus:outline-none transition-colors"
-                      placeholder="11:00 AM"
-                    />
-                  </div>
+                  {!isBanquetVenue && (
+                    <div>
+                      <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
+                        <FaClock className="text-[#10B981]" size={14} />
+                        Check-out time
+                      </label>
+                      <input
+                        type="text"
+                        name="checkOutTime"
+                        value={formData.checkOutTime}
+                        onChange={handleInputChange}
+                        className="w-full px-4 py-3 bg-gray-50 border-2 border-gray-200 rounded-lg focus:border-[#1E40AF] focus:outline-none transition-colors"
+                        placeholder="11:00 AM"
+                      />
+                    </div>
+                  )}
                 </div>
 
-                {/* Travelers Field */}
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
-                    <FaUsers className="text-[#1E40AF]" size={14} />
-                    Number of Travelers
-                  </label>
-                  <input
-                    type="number"
-                    name="travelers"
-                    value={formData.travelers}
-                    onChange={handleInputChange}
-                    required
-                    min={1}
-                    className={`w-full px-4 py-3 bg-gray-50 border-2 rounded-lg focus:outline-none transition-colors ${
-                      errors.travelers ? "border-red-300 focus:border-red-500" : "border-gray-200 focus:border-[#1E40AF]"
-                    }`}
-                  />
-                  {errors.travelers && <p className="text-red-500 text-sm mt-1">{errors.travelers}</p>}
-                </div>
+                {!isBanquetVenue && (
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
+                      <FaUsers className="text-[#1E40AF]" size={14} />
+                      Number of Travelers
+                    </label>
+                    <input
+                      type="number"
+                      name="travelers"
+                      value={formData.travelers}
+                      onChange={handleInputChange}
+                      required
+                      min={1}
+                      className={`w-full px-4 py-3 bg-gray-50 border-2 rounded-lg focus:outline-none transition-colors ${
+                        errors.travelers ? "border-red-300 focus:border-red-500" : "border-gray-200 focus:border-[#1E40AF]"
+                      }`}
+                    />
+                    {errors.travelers && <p className="text-red-500 text-sm mt-1">{errors.travelers}</p>}
+                  </div>
+                )}
 
                 {/* Real-time availability */}
                 {formData.venueId && formData.date && (
@@ -511,6 +571,9 @@ const BookingForm = () => {
                         </div>
                       )
                     ) : null}
+                    {errors.availability && (
+                      <p className="text-red-500 text-sm mt-2">{errors.availability}</p>
+                    )}
                   </div>
                 )}
               </div>
@@ -624,7 +687,12 @@ const BookingForm = () => {
             <div className="border-t border-gray-200 pt-6">
               <button
                 type="submit"
-                disabled={isSubmitting || (availability && availability.remaining !== null && formData.travelers > availability.remaining)}
+                disabled={
+                  isSubmitting ||
+                  (availability &&
+                    availability.remaining !== null &&
+                    (isBanquetVenue ? banquetGuestCount > availability.remaining : formData.travelers > availability.remaining))
+                }
                 className="w-full bg-gradient-to-r from-[#1E40AF] to-[#10B981] text-white py-4 rounded-lg font-semibold text-lg shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
               >
                 {isSubmitting ? (

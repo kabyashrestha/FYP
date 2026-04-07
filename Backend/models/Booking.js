@@ -13,9 +13,13 @@ const bookingSchema = new mongoose.Schema({
   
   eventDate: { type: Date, required: true },
   eventType: { type: String },
+  /** Customer-selected party type (must be one of the venue's offered types). */
+  partyType: { type: String, trim: true },
   guestCount: { type: Number },
   checkInTime: { type: String },
   checkOutTime: { type: String },
+  selectedRoomType: { type: String },
+  roomPrice: { type: Number },
 
   selectedMenu: { type: String },
   menuPrice: { type: Number },

@@ -80,10 +80,11 @@ const KhaltiCallback = () => {
   }, [location.search, navigate]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 p-6">
-      <div className="max-w-lg w-full bg-white border border-gray-200 rounded-xl shadow p-6 text-center">
-        <h1 className="text-2xl font-bold text-gray-900 mb-3">Khalti Payment Status</h1>
-        <p className="text-gray-700">{message}</p>
+    <div className="lumina-page flex items-center justify-center p-6">
+      <div className="lumina-card max-w-lg w-full p-8 text-center">
+        <div className="mx-auto mb-5 h-10 w-10 animate-spin rounded-full border-4 border-[#10B981] border-t-transparent" />
+        <h1 className="text-2xl font-bold text-slate-900 mb-3">Khalti Payment Status</h1>
+        <p className="text-slate-700">{message}</p>
       </div>
     </div>
   );

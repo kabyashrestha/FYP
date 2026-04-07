@@ -35,8 +35,9 @@ app.use(cors({
   credentials: true 
 }));
 app.use(passport.initialize());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+// Vendor venue create/update can include many base64 images; default 100kb drops the body so fields at the end (e.g. partyTypes) never save.
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ extended: true, limit: "50mb" }));
 
 // Routes
 app.get("/", (req, res) => {

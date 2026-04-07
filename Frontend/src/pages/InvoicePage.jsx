@@ -83,7 +83,7 @@ const InvoicePage = () => {
       `}</style>
 
       <div className="invoice-page-wrapper min-h-screen bg-slate-100 py-8 px-4">
-        {/* Action bar */}
+        {/* Action buttons */}
         <div className="no-print max-w-[780px] mx-auto mb-6 flex items-center justify-between">
           <button
             onClick={() => navigate("/user-dashboard")}
@@ -99,12 +99,12 @@ const InvoicePage = () => {
           </button>
         </div>
 
-        {/* =================== INVOICE PAPER =================== */}
+        {/* Invoice paper */}
         <div
           ref={invoiceRef}
           className="invoice-paper max-w-[780px] mx-auto bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden"
         >
-          {/* ---- Blue header ---- */}
+          {/* Header */}
           <div
             style={{ background: "#1E40AF" }}
             className="px-10 py-8 text-white"
@@ -138,9 +138,9 @@ const InvoicePage = () => {
             </div>
           </div>
 
-          {/* ---- Body ---- */}
+          {/* Body */}
           <div className="px-10 py-8">
-            {/* Billed To / Venue */}
+            {/* Billed to and venue info */}
             <div className="flex justify-between gap-8 mb-10">
               <div>
                 <h3
@@ -179,7 +179,7 @@ const InvoicePage = () => {
               </div>
             </div>
 
-            {/* Line items */}
+            {/* Line items table */}
             <div
               className="rounded-xl overflow-hidden mb-10"
               style={{ border: "1px solid #e2e8f0" }}
@@ -266,6 +266,17 @@ const InvoicePage = () => {
                     </td>
                     <td className="px-6 py-4"></td>
                   </tr>
+                  {b.partyType && (
+                    <tr style={{ borderBottom: "1px solid #f1f5f9" }}>
+                      <td className="px-6 py-4 text-slate-800 font-medium text-[14px]">
+                        Party type
+                      </td>
+                      <td className="px-6 py-4 text-slate-600 text-[14px]">
+                        {b.partyType}
+                      </td>
+                      <td className="px-6 py-4"></td>
+                    </tr>
+                  )}
                   {b.selectedMenu && (
                     <tr style={{ borderBottom: "1px solid #f1f5f9" }}>
                       <td className="px-6 py-4 text-slate-800 font-semibold text-[14px]">
@@ -307,7 +318,7 @@ const InvoicePage = () => {
               </table>
             </div>
 
-            {/* Payment info note */}
+            {/* Payment info */}
             <div
               className="rounded-xl px-6 py-4 mb-8"
               style={{ background: "#eff6ff", border: "1px solid #bfdbfe" }}

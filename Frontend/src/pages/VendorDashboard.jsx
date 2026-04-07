@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import {
   FaBuilding,
@@ -9,12 +9,47 @@ import {
   FaSignOutAlt,
   FaCalendarCheck,
 } from "react-icons/fa";
+import { PARTY_TYPE_OPTIONS } from "../lib/partyTypes";
 
 const API_VENDOR = "http://127.0.0.1:3001/api/vendor";
 const API_VENUES = "http://127.0.0.1:3001/api/venues";
 const API_CHAT = "http://127.0.0.1:3001/api/chat";
+/** Mouse wheel on a focused number input changes the value in most browsers; blur so scrolling does not alter prices. */
+const blurNumberInputOnWheel = (e) => {
+  e.currentTarget.blur();
+};
+
+const ROOM_TYPE_FIELDS = [
+  { key: "single", label: "Single", hint: "Best for 1 guest" },
+  { key: "double", label: "Double", hint: "Best for 2 guests" },
+  { key: "twin", label: "Twin", hint: "2 separate beds" },
+  { key: "triple", label: "Triple", hint: "Best for 3 guests" },
+  { key: "deluxe", label: "Deluxe", hint: "Extra space + premium services" },
+  { key: "executive", label: "Executive", hint: "Large room + executive facilities" },
+  { key: "suite", label: "Suites", hint: "Most spacious + premium experience" },
+];
 
 const getToken = () => sessionStorage.getItem("token");
+
+/** Stable string for <select> value and API body (avoids ObjectId objects breaking JSON.stringify). */
+function normalizeCategoryId(raw) {
+  if (raw == null || raw === "") return "";
+  if (typeof raw === "object") {
+    if (raw.$oid && typeof raw.$oid === "string") return raw.$oid.trim();
+    if (raw._id != null) return String(raw._id).trim();
+    return "";
+  }
+  return String(raw).trim();
+}
+
+/** True when the selected category is banquet-style (name starts with "Banquet", case-insensitive). */
+function categoryIsBanquet(categoryList, categoryId) {
+  const id = normalizeCategoryId(categoryId);
+  if (!id || !Array.isArray(categoryList)) return false;
+  const cat = categoryList.find((c) => String(c._id) === id);
+  if (!cat?.name) return false;
+  return /^banquet/i.test(String(cat.name).trim());
+}
 
 const VendorDashboard = () => {
   const [activeTab, setActiveTab] = useState("venues");
@@ -27,6 +62,7 @@ const VendorDashboard = () => {
   const [editingVenue, setEditingVenue] = useState(null);
   const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [imageLoadErrors, setImageLoadErrors] = useState({});
   const IMAGE_SLOTS = 10;
   const [form, setForm] = useState({
     name: "",
@@ -36,6 +72,15 @@ const VendorDashboard = () => {
     category: "",
     capacity: "",
     pricePerDay: "",
+    roomPricing: {
+      single: "",
+      double: "",
+      twin: "",
+      triple: "",
+      deluxe: "",
+      executive: "",
+      suite: "",
+    },
     imageUrls: Array(10).fill(""),
     amenitiesCsv: "",
     contactPhone: "",
@@ -44,11 +89,12 @@ const VendorDashboard = () => {
     menuItems: [],
     menuNameInput: "",
     menuPriceInput: "",
+    partyTypes: [],
   });
   const navigate = useNavigate();
   const user = JSON.parse(sessionStorage.getItem("user") || "{}");
   const formRef = useRef(form);
-  useEffect(() => {
+  useLayoutEffect(() => {
     formRef.current = form;
   }, [form]);
 
@@ -81,6 +127,7 @@ const VendorDashboard = () => {
     try {
       const res = await fetch(`${API_VENDOR}/venues`, {
         headers: { Authorization: `Bearer ${getToken()}` },
+        cache: "no-store",
       });
       if (res.ok) setVenues(await res.json());
     } catch (e) {
@@ -118,6 +165,15 @@ const VendorDashboard = () => {
       category: "",
       capacity: "",
       pricePerDay: "",
+      roomPricing: {
+        single: "",
+        double: "",
+        twin: "",
+        triple: "",
+        deluxe: "",
+        executive: "",
+        suite: "",
+      },
       imageUrls: Array(10).fill(""),
       amenitiesCsv: "",
       contactPhone: "",
@@ -126,6 +182,7 @@ const VendorDashboard = () => {
       menuItems: [],
       menuNameInput: "",
       menuPriceInput: "",
+      partyTypes: [],
     });
     setFormError("");
     setShowForm(true);
@@ -140,9 +197,22 @@ const VendorDashboard = () => {
       description: venue.description || "",
       address: venue.address || "",
       city: venue.city || "",
-      category: venue.category?._id || venue.category || "",
+      category: normalizeCategoryId(
+        venue.category && typeof venue.category === "object" && venue.category._id != null
+          ? venue.category._id
+          : venue.category
+      ),
       capacity: venue.capacity?.toString() || "",
       pricePerDay: venue.pricePerDay?.toString() || "",
+      roomPricing: {
+        single: venue.roomPricing?.single?.toString?.() || "",
+        double: venue.roomPricing?.double?.toString?.() || "",
+        twin: venue.roomPricing?.twin?.toString?.() || "",
+        triple: venue.roomPricing?.triple?.toString?.() || "",
+        deluxe: venue.roomPricing?.deluxe?.toString?.() || "",
+        executive: venue.roomPricing?.executive?.toString?.() || "",
+        suite: venue.roomPricing?.suite?.toString?.() || "",
+      },
       imageUrls,
       amenitiesCsv: Array.isArray(venue.amenities) ? venue.amenities.join(", ") : "",
       contactPhone: venue.contactPhone || "",
@@ -151,9 +221,20 @@ const VendorDashboard = () => {
       menuItems: Array.isArray(venue.menu) && venue.menu.length ? venue.menu.map((m) => ({ menuName: m.menuName || "", menuPrice: Number(m.menuPrice) || 0 })) : [],
       menuNameInput: "",
       menuPriceInput: "",
+      partyTypes: Array.isArray(venue.partyTypes)
+        ? venue.partyTypes.filter((p) => PARTY_TYPE_OPTIONS.some((o) => o.value === p))
+        : [],
     });
     setFormError("");
     setShowForm(true);
+  };
+
+  const toggleFormPartyType = (value) => {
+    setForm((prev) => {
+      const cur = prev.partyTypes || [];
+      const next = cur.includes(value) ? cur.filter((v) => v !== value) : [...cur, value];
+      return { ...prev, partyTypes: next };
+    });
   };
 
   const addMenuItem = () => {
@@ -196,20 +277,61 @@ const VendorDashboard = () => {
     const menu = menuItems
       .map((m) => ({ menuName: (m.menuName || "").trim(), menuPrice: Math.max(0, Number(m.menuPrice) || 0) }))
       .filter((m) => m.menuName.length > 0);
+
+    const zeroRoomPricing = ROOM_TYPE_FIELDS.reduce((acc, room) => {
+      acc[room.key] = 0;
+      return acc;
+    }, {});
+
+    // Put partyTypes and menu before images so large base64 payloads never risk losing trailing JSON fields if limits/proxies misbehave.
+    const partyTypes = Array.isArray(f.partyTypes) ? [...f.partyTypes] : [];
+    const isBanquet = categoryIsBanquet(categories, f.category);
+
+    if (isBanquet) {
+      const dayPrice = Math.max(0, Number(f.pricePerDay) || 0);
+      return {
+        partyTypes,
+        menu,
+        name: (f.name || "").trim(),
+        description: (f.description || "").trim(),
+        address: (f.address || "").trim(),
+        city: (f.city || "").trim(),
+        category: normalizeCategoryId(f.category) || undefined,
+        capacity: Number(f.capacity),
+        pricePerDay: dayPrice,
+        roomPricing: zeroRoomPricing,
+        amenities,
+        contactPhone: (f.contactPhone || "").trim(),
+        contactEmail: (f.contactEmail || "").trim(),
+        mapLink: (f.mapLink || "").trim(),
+        images,
+      };
+    }
+
+    const roomPricing = ROOM_TYPE_FIELDS.reduce((acc, room) => {
+      acc[room.key] = Math.max(0, Number(f.roomPricing?.[room.key]) || 0);
+      return acc;
+    }, {});
+    const roomPrices = Object.values(roomPricing).filter((p) => p > 0);
+    const normalizedBasePrice = Math.max(0, Number(f.pricePerDay) || 0);
+    const fallbackRoomPrice = roomPrices.length > 0 ? Math.min(...roomPrices) : 0;
+
     return {
+      partyTypes,
+      menu,
       name: (f.name || "").trim(),
       description: (f.description || "").trim(),
       address: (f.address || "").trim(),
       city: (f.city || "").trim(),
-      category: f.category || undefined,
+      category: normalizeCategoryId(f.category) || undefined,
       capacity: Number(f.capacity),
-      pricePerDay: Number(f.pricePerDay),
-      images,
+      pricePerDay: fallbackRoomPrice || normalizedBasePrice,
+      roomPricing,
       amenities,
       contactPhone: (f.contactPhone || "").trim(),
       contactEmail: (f.contactEmail || "").trim(),
       mapLink: (f.mapLink || "").trim(),
-      menu,
+      images,
     };
   };
 
@@ -294,9 +416,18 @@ const VendorDashboard = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setFormError("");
-    const currentForm = formRef.current;
-    if (!currentForm.name?.trim() || !currentForm.address?.trim() || !currentForm.city?.trim() || !currentForm.capacity || !currentForm.pricePerDay) {
-      setFormError("Name, address, city, capacity, and price per day are required.");
+    // Use live `form` state (not only formRef) so partyTypes and other fields match what the user just set
+    const currentForm = form;
+    const isBanquet = categoryIsBanquet(categories, currentForm.category);
+    const hasBanquetDayPrice = Number(currentForm.pricePerDay) > 0;
+    const hasAnyRoomPrice = ROOM_TYPE_FIELDS.some((room) => Number(currentForm.roomPricing?.[room.key]) > 0);
+    const pricingOk = isBanquet ? hasBanquetDayPrice : hasAnyRoomPrice;
+    if (!currentForm.name?.trim() || !currentForm.address?.trim() || !currentForm.city?.trim() || !currentForm.capacity || !pricingOk) {
+      setFormError(
+        isBanquet
+          ? "Name, address, city, capacity, and price per day are required for Banquet venues."
+          : "Name, address, city, capacity, and at least one room type price are required."
+      );
       return;
     }
     setSubmitting(true);
@@ -307,9 +438,13 @@ const VendorDashboard = () => {
         .map((m) => ({ menuName: (m.menuName || "").trim(), menuPrice: Math.max(0, Number(m.menuPrice) || 0) }))
         .filter((m) => (m.menuName || "").length > 0);
       payload.menu = menuItems;
+      payload.partyTypes = Array.isArray(currentForm.partyTypes) ? [...currentForm.partyTypes] : [];
+      const categoryIdStr = normalizeCategoryId(currentForm.category);
+      if (categoryIdStr) payload.category = categoryIdStr;
 
       if (editingVenue) {
-        const res = await fetch(`${API_VENDOR}/venues/${editingVenue._id}`, {
+        const venueId = String(editingVenue._id ?? "");
+        const res = await fetch(`${API_VENDOR}/venues/${venueId}`, {
           method: "PATCH",
           headers: {
             Authorization: `Bearer ${getToken()}`,
@@ -319,6 +454,11 @@ const VendorDashboard = () => {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data?.message || "Failed to update venue");
+        if (data.venue) {
+          setVenues((prev) =>
+            prev.map((v) => (String(v._id) === String(data.venue._id) ? data.venue : v))
+          );
+        }
       } else {
         const res = await fetch(`${API_VENDOR}/venues`, {
           method: "POST",
@@ -331,8 +471,8 @@ const VendorDashboard = () => {
         const data = await res.json();
         if (!res.ok) throw new Error(data?.message || "Failed to create venue");
       }
+      await fetchVenues();
       closeForm();
-      fetchVenues();
     } catch (err) {
       setFormError(err?.message || "Something went wrong.");
     } finally {
@@ -356,21 +496,27 @@ const VendorDashboard = () => {
   };
 
   const StatusBadge = ({ isApproved, isActive }) => (
-    <div className="flex gap-2 flex-wrap">
-      <span
-        className={`px-2 py-1 rounded-lg text-xs font-semibold ${
-          isApproved ? "bg-emerald-500 text-white" : "bg-amber-500 text-white"
+    <div className="rounded-xl bg-white/95 border border-slate-300 px-2 py-2 shadow-lg space-y-1.5 min-w-[132px]">
+      <div
+        className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-semibold ${
+          isApproved
+            ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
+            : "bg-amber-100 text-amber-800 border border-amber-300"
         }`}
       >
-        {isApproved ? "Approved" : "Pending"}
-      </span>
-      <span
-        className={`px-2 py-1 rounded-lg text-xs font-semibold ${
-          isActive ? "bg-blue-500 text-white" : "bg-slate-500 text-white"
+        <span className={`w-2 h-2 rounded-full ${isApproved ? "bg-emerald-600" : "bg-amber-600"}`} />
+        Status: {isApproved ? "Approved" : "Pending"}
+      </div>
+      <div
+        className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-semibold ${
+          isActive
+            ? "bg-blue-100 text-blue-800 border border-blue-300"
+            : "bg-slate-100 text-slate-800 border border-slate-300"
         }`}
       >
-        {isActive ? "Active" : "Inactive"}
-      </span>
+        <span className={`w-2 h-2 rounded-full ${isActive ? "bg-blue-600" : "bg-slate-600"}`} />
+        Visibility: {isActive ? "Active" : "Inactive"}
+      </div>
     </div>
   );
 
@@ -454,7 +600,7 @@ const VendorDashboard = () => {
                     <table className="w-full">
                       <thead className="bg-slate-50 border-b border-slate-100">
                         <tr>
-                          {["Venue", "Customer", "Event Date", "Guests", "Amount", "Status"].map((h) => (
+                          {["Venue", "Customer", "Event Date", "Guests", "Party", "Amount", "Status"].map((h) => (
                             <th key={h} className="px-6 py-4 text-left text-sm font-semibold text-slate-600">{h}</th>
                           ))}
                         </tr>
@@ -469,6 +615,7 @@ const VendorDashboard = () => {
                             </td>
                             <td className="px-6 py-4 text-slate-600">{new Date(b.eventDate).toLocaleDateString()}</td>
                             <td className="px-6 py-4 text-slate-600">{b.guestCount ?? "—"}</td>
+                            <td className="px-6 py-4 text-slate-600 max-w-[140px]">{b.partyType || "—"}</td>
                             <td className="px-6 py-4 font-bold text-emerald-600">Rs. {Number(b.totalAmount || 0).toLocaleString()}</td>
                             <td className="px-6 py-4">
                               <span className={`px-2 py-1 rounded-lg text-xs font-semibold ${
@@ -518,14 +665,30 @@ const VendorDashboard = () => {
                   className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden hover:shadow-xl transition-all duration-300"
                 >
                   <div className="h-48 bg-gradient-to-br from-slate-700 to-slate-800 relative">
-                    {venue.images?.[0] ? (
-                      <img src={venue.images[0]} alt={venue.name} className="w-full h-full object-cover" />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-white">
-                        <FaBuilding size={48} />
-                      </div>
-                    )}
-                    <div className="absolute top-3 right-3">
+                    {(() => {
+                      const coverImage = Array.isArray(venue.images)
+                        ? venue.images.find((img) => typeof img === "string" && img.trim().length > 0)
+                        : "";
+                      const hasImage = Boolean(coverImage) && !imageLoadErrors[venue._id];
+                      return hasImage ? (
+                        <img
+                          src={coverImage}
+                          alt={venue.name}
+                          className="w-full h-full object-cover"
+                          onError={() =>
+                            setImageLoadErrors((prev) => ({ ...prev, [venue._id]: true }))
+                          }
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center text-white/90">
+                          <FaBuilding size={44} />
+                          <span className="mt-2 text-xs font-medium tracking-wide uppercase">
+                            No image available
+                          </span>
+                        </div>
+                      );
+                    })()}
+                    <div className="absolute top-3 right-3 z-10">
                       <StatusBadge isApproved={venue.isApproved} isActive={venue.isActive} />
                     </div>
                   </div>
@@ -588,7 +751,7 @@ const VendorDashboard = () => {
                   <label className="block text-sm font-medium text-slate-700 mb-1">Name *</label>
                   <input
                     value={form.name}
-                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
                     className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
                     required
                   />
@@ -597,7 +760,7 @@ const VendorDashboard = () => {
                   <label className="block text-sm font-medium text-slate-700 mb-1">City *</label>
                   <input
                     value={form.city}
-                    onChange={(e) => setForm({ ...form, city: e.target.value })}
+                    onChange={(e) => setForm((prev) => ({ ...prev, city: e.target.value }))}
                     className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
                     required
                   />
@@ -606,7 +769,7 @@ const VendorDashboard = () => {
                   <label className="block text-sm font-medium text-slate-700 mb-1">Address *</label>
                   <input
                     value={form.address}
-                    onChange={(e) => setForm({ ...form, address: e.target.value })}
+                    onChange={(e) => setForm((prev) => ({ ...prev, address: e.target.value }))}
                     className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
                     required
                   />
@@ -615,7 +778,7 @@ const VendorDashboard = () => {
                   <label className="block text-sm font-medium text-slate-700 mb-1">Description</label>
                   <textarea
                     value={form.description}
-                    onChange={(e) => setForm({ ...form, description: e.target.value })}
+                    onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
                     className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
                     rows="3"
                   />
@@ -623,40 +786,113 @@ const VendorDashboard = () => {
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1">Category</label>
                   <select
-                    value={form.category}
-                    onChange={(e) => setForm({ ...form, category: e.target.value })}
+                    value={normalizeCategoryId(form.category)}
+                    onChange={(e) =>
+                      setForm((prev) => {
+                        const nextCat = e.target.value;
+                        const nextIsBanquet = categoryIsBanquet(categories, nextCat);
+                        const prevIsBanquet = categoryIsBanquet(categories, prev.category);
+                        if (nextIsBanquet && !prevIsBanquet) {
+                          return {
+                            ...prev,
+                            category: nextCat,
+                            roomPricing: ROOM_TYPE_FIELDS.reduce((acc, room) => {
+                              acc[room.key] = "";
+                              return acc;
+                            }, {}),
+                          };
+                        }
+                        if (!nextIsBanquet && prevIsBanquet) {
+                          return { ...prev, category: nextCat, pricePerDay: "" };
+                        }
+                        return { ...prev, category: nextCat };
+                      })
+                    }
                     className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
                   >
                     <option value="">Uncategorized</option>
                     {categories.map((c) => (
-                      <option key={c._id} value={c._id}>
+                      <option key={String(c._id)} value={String(c._id)}>
                         {c.name}
                       </option>
                     ))}
                   </select>
+                  {categoryIsBanquet(categories, form.category) && (
+                    <p className="text-xs text-slate-500 mt-1">Banquet venues use one price per day instead of room-type rates.</p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1">Capacity *</label>
                   <input
                     type="number"
                     min="1"
+                    step="1"
                     value={form.capacity}
-                    onChange={(e) => setForm({ ...form, capacity: e.target.value })}
+                    onChange={(e) => setForm((prev) => ({ ...prev, capacity: e.target.value }))}
+                    onWheel={blurNumberInputOnWheel}
                     className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
                     required
                   />
                 </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Price/Day (Rs.) *</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={form.pricePerDay}
-                    onChange={(e) => setForm({ ...form, pricePerDay: e.target.value })}
-                    className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
-                    required
-                  />
-                </div>
+                {categoryIsBanquet(categories, form.category) ? (
+                  <div className="md:col-span-2 border border-slate-200 rounded-xl p-4 bg-slate-50">
+                    <label className="block text-sm font-semibold text-slate-700 mb-1">Price per day (Rs.) *</label>
+                    <p className="text-xs text-slate-500 mb-3">
+                      Standard daily rate for this banquet venue. Booking pages use this rate for all room-type options.
+                    </p>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      inputMode="numeric"
+                      value={form.pricePerDay ?? ""}
+                      onChange={(e) => setForm((prev) => ({ ...prev, pricePerDay: e.target.value }))}
+                      onWheel={blurNumberInputOnWheel}
+                      className="w-full max-w-xs px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
+                      placeholder="e.g. 50000"
+                      required
+                    />
+                  </div>
+                ) : (
+                  <div className="md:col-span-2 border border-slate-200 rounded-xl p-4 bg-slate-50">
+                    <div className="mb-3">
+                      <label className="block text-sm font-semibold text-slate-700">Room type pricing</label>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Set prices for Single, Double, Twin, Triple, Deluxe, Executive, and Suites.
+                        Single/Double/Twin/Triple are guest-based room types, while Deluxe/Executive/Suites are premium options.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {ROOM_TYPE_FIELDS.map((room) => (
+                        <div key={room.key}>
+                          <label className="block text-sm font-medium text-slate-700 mb-1">
+                            {room.label} (Rs.)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            inputMode="numeric"
+                            value={form.roomPricing?.[room.key] ?? ""}
+                            onChange={(e) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                roomPricing: {
+                                  ...(prev.roomPricing || {}),
+                                  [room.key]: e.target.value,
+                                },
+                              }))
+                            }
+                            onWheel={blurNumberInputOnWheel}
+                            className="w-full px-4 py-2 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
+                            placeholder={room.hint}
+                          />
+                          <p className="text-[11px] text-slate-500 mt-1">{room.hint}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div className="md:col-span-2">
                   <label className="block text-sm font-medium text-slate-700 mb-1">
                     More photos (up to 10): upload files or paste image URLs
@@ -680,9 +916,12 @@ const VendorDashboard = () => {
                         type="text"
                         value={url}
                         onChange={(e) => {
-                          const next = [...(form.imageUrls || Array(10).fill(""))];
-                          next[i] = e.target.value;
-                          setForm({ ...form, imageUrls: next });
+                          const v = e.target.value;
+                          setForm((prev) => {
+                            const next = [...(prev.imageUrls || Array(10).fill(""))];
+                            next[i] = v;
+                            return { ...prev, imageUrls: next };
+                          });
                         }}
                         className="w-full px-4 py-2 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none text-sm"
                         placeholder={`Photo ${i + 1} (image URL)`}
@@ -694,7 +933,7 @@ const VendorDashboard = () => {
                   <label className="block text-sm font-medium text-slate-700 mb-1">Amenities (comma-separated)</label>
                   <input
                     value={form.amenitiesCsv}
-                    onChange={(e) => setForm({ ...form, amenitiesCsv: e.target.value })}
+                    onChange={(e) => setForm((prev) => ({ ...prev, amenitiesCsv: e.target.value }))}
                     className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
                     placeholder="Parking, WiFi, Catering"
                   />
@@ -703,7 +942,7 @@ const VendorDashboard = () => {
                   <label className="block text-sm font-medium text-slate-700 mb-1">Contact phone</label>
                   <input
                     value={form.contactPhone}
-                    onChange={(e) => setForm({ ...form, contactPhone: e.target.value })}
+                    onChange={(e) => setForm((prev) => ({ ...prev, contactPhone: e.target.value }))}
                     className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
                   />
                 </div>
@@ -712,7 +951,7 @@ const VendorDashboard = () => {
                   <input
                     type="email"
                     value={form.contactEmail}
-                    onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
+                    onChange={(e) => setForm((prev) => ({ ...prev, contactEmail: e.target.value }))}
                     className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
                   />
                 </div>
@@ -721,18 +960,45 @@ const VendorDashboard = () => {
                   <input
                     type="text"
                     value={form.mapLink}
-                    onChange={(e) => setForm({ ...form, mapLink: e.target.value })}
+                    onChange={(e) => setForm((prev) => ({ ...prev, mapLink: e.target.value }))}
                     className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
                     placeholder="Paste Google Maps link or embed URL (Share → Embed a map)"
                   />
                 </div>
+                <fieldset className="md:col-span-2 border-t border-slate-200 pt-4 border-0 min-w-0">
+                  <legend className="block text-sm font-semibold text-slate-700 mb-2 px-0">Party / event types offered</legend>
+                  <p className="text-xs text-slate-500 mb-3">Select which kinds of events this venue can host. Customers pick one when booking (below food packages on the venue page).</p>
+                  <div className="flex flex-wrap gap-x-4 gap-y-2">
+                    {PARTY_TYPE_OPTIONS.map((opt) => {
+                      const checked = (form.partyTypes || []).includes(opt.value);
+                      return (
+                        <label
+                          key={opt.value}
+                          className={`inline-flex items-center gap-2 cursor-pointer select-none rounded-xl border px-3 py-2 text-sm font-medium transition-colors ${
+                            checked
+                              ? "border-slate-800 bg-slate-800 text-white"
+                              : "border-slate-200 bg-white text-slate-700 hover:border-slate-400"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleFormPartyType(opt.value)}
+                            className="h-4 w-4 rounded border-slate-300 text-slate-800 focus:ring-slate-500"
+                          />
+                          <span>{opt.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </fieldset>
                 <div className="md:col-span-2 border-t border-slate-200 pt-4">
                   <label className="block text-sm font-medium text-slate-700 mb-2">🍽 Add Food Menu</label>
                   <div className="flex gap-2 flex-wrap items-end">
                     <input
                       type="text"
                       value={form.menuNameInput || ""}
-                      onChange={(e) => setForm({ ...form, menuNameInput: e.target.value })}
+                      onChange={(e) => setForm((prev) => ({ ...prev, menuNameInput: e.target.value }))}
                       className="flex-1 min-w-[140px] px-4 py-2 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
                       placeholder="Menu name (e.g. Buffet Package)"
                     />
@@ -741,7 +1007,8 @@ const VendorDashboard = () => {
                       min={0}
                       step={1}
                       value={form.menuPriceInput ?? ""}
-                      onChange={(e) => setForm({ ...form, menuPriceInput: e.target.value })}
+                      onChange={(e) => setForm((prev) => ({ ...prev, menuPriceInput: e.target.value }))}
+                      onWheel={blurNumberInputOnWheel}
                       className="w-28 px-4 py-2 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none"
                       placeholder="Price"
                     />

@@ -1,10 +1,46 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
 import { FaRegClock, FaUsers, FaMapMarkerAlt, FaStar, FaWifi, FaParking, FaUtensils } from "react-icons/fa";
+import { partyTypesForVenue } from "../lib/partyTypes";
 
 const API_BASE = "/api/venues";
+const API_FALLBACK = "http://127.0.0.1:3001/api/venues";
 const FALLBACK_IMAGE = "/lumina-logo.png";
 const BACKEND_BASE = "http://127.0.0.1:3001";
+const ROOM_TYPES = [
+  { key: "single", label: "Single", description: "For 1 guest" },
+  { key: "double", label: "Double", description: "For 2 guests" },
+  { key: "twin", label: "Twin", description: "Two separate beds for 2 guests" },
+  { key: "triple", label: "Triple", description: "For up to 3 guests" },
+  { key: "deluxe", label: "Deluxe", description: "Extra space and premium services" },
+  { key: "executive", label: "Executive", description: "Premium room with executive comfort" },
+  { key: "suite", label: "Suites", description: "Most spacious and premium option" },
+];
+
+function getDefaultRoomTypeByGuests(guestCount) {
+  const g = Math.max(1, Number(guestCount) || 1);
+  if (g <= 1) return "single";
+  if (g === 2) return "double";
+  if (g === 3) return "triple";
+  return "suite";
+}
+
+/** Category chosen as Banquet in vendor form (name starts with "Banquet", any case). */
+function isBanquetVenueCategory(venue) {
+  if (!venue?.category || typeof venue.category !== "object") return false;
+  const name = venue.category.name;
+  if (name == null || String(name).trim() === "") return false;
+  return /^banquet/i.test(String(name).trim());
+}
+
+/**
+ * Banquet venues only store pricePerDay and zero (or missing) room-type rates.
+ * Hide the room dropdown in that case even if category.name is missing or not yet "Banquet" in the API.
+ */
+function isFlatDailyRateVenue(venue, pricedRoomTypesLength) {
+  const day = Number(venue?.pricePerDay) || 0;
+  return pricedRoomTypesLength === 0 && day > 0;
+}
 
 function resolveVenueImage(imageValue) {
   const raw = typeof imageValue === "string" ? imageValue.trim() : "";
@@ -40,6 +76,8 @@ const VenueDetails = () => {
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [selectedMenu, setSelectedMenu] = useState(null);
   const [menuGuests, setMenuGuests] = useState(1);
+  const [selectedPartyType, setSelectedPartyType] = useState("");
+  const [selectedRoomType, setSelectedRoomType] = useState(() => getDefaultRoomTypeByGuests(Number(searchState?.travelers) || 2));
   const timeSlots = ["7:30 AM", "8:00 AM", "8:30 AM", "9:00 AM", "10:00 AM", "11:00 AM", "12:00 PM", "2:00 PM", "4:00 PM", "6:00 PM"];
   const timeSlotIndex = (t) => timeSlots.indexOf(t);
   const isCheckOutValid = timeSlotIndex(checkOutTime) >= timeSlotIndex(checkInTime);
@@ -52,9 +90,22 @@ const VenueDetails = () => {
   };
 
   const venueMenus = Array.isArray(venue?.menu) ? venue.menu.filter((m) => m && m.menuName) : [];
+  const venuePartyOptions = partyTypesForVenue(venue?.partyTypes);
   const totalFoodCost = selectedMenu && menuGuests >= 0 ? (Number(selectedMenu.menuPrice) || 0) * Math.max(0, menuGuests) : 0;
-  const venueTotal = (Number(venue?.pricePerDay) || 0) * travelers;
-  const grandTotal = venueTotal + totalFoodCost;
+  const pricedRoomTypes = ROOM_TYPES.filter((room) => (Number(venue?.roomPricing?.[room.key]) || 0) > 0);
+  const effectiveRoomTypes = pricedRoomTypes.length > 0 ? pricedRoomTypes : ROOM_TYPES;
+  const selectedRoomPrice = (() => {
+    if (pricedRoomTypes.length > 0) {
+      return Number(venue?.roomPricing?.[selectedRoomType]) || 0;
+    }
+    return Number(venue?.pricePerDay) || 0;
+  })();
+  const isBanquetVenue =
+    isBanquetVenueCategory(venue) || isFlatDailyRateVenue(venue, pricedRoomTypes.length);
+  const banquetCapacityUnits = Math.max(1, Number(venue?.capacity) || 1);
+  const venueTotal = isBanquetVenue ? selectedRoomPrice : selectedRoomPrice * travelers;
+  const grandTotal = isBanquetVenue ? venueTotal : venueTotal + totalFoodCost;
+  const selectedRoomMeta = effectiveRoomTypes.find((room) => room.key === selectedRoomType) || effectiveRoomTypes[0] || null;
 
   const [reviews, setReviews] = useState([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
@@ -96,9 +147,30 @@ const VenueDetails = () => {
       try {
         setLoading(true);
         setError("");
-        const res = await fetch(`${API_BASE}/${id}`);
-        const data = await res.json();
-        if (!res.ok) throw new Error(data?.message || "Failed to load venue");
+        const fetchVenue = async (baseUrl) => {
+          const res = await fetch(`${baseUrl}/${id}`);
+          const data = await res.json().catch(() => null);
+          return { res, data };
+        };
+
+        let { res, data } = await fetchVenue(API_BASE);
+
+        const missingRoomPricing =
+          !data ||
+          !data.roomPricing ||
+          typeof data.roomPricing !== "object" ||
+          Object.values(data.roomPricing).every((v) => (Number(v) || 0) <= 0);
+
+        // Fallback when proxy fails OR when proxy returns venue without room pricing.
+        if (!res.ok || missingRoomPricing) {
+          const fallback = await fetchVenue(API_FALLBACK);
+          if (fallback.res.ok && fallback.data) {
+            res = fallback.res;
+            data = fallback.data;
+          }
+        }
+
+        if (!res.ok || !data) throw new Error(data?.message || "Failed to load venue");
         if (!cancelled) {
           setVenue(data);
           setCurrentImageIndex(0);
@@ -132,6 +204,36 @@ const VenueDetails = () => {
       .finally(() => { if (!cancelled) setReviewsLoading(false); });
     return () => { cancelled = true; };
   }, [venue?._id]);
+
+  useEffect(() => {
+    if (!venue) return;
+    const desired = getDefaultRoomTypeByGuests(travelers);
+    const availableKeys = effectiveRoomTypes.map((room) => room.key);
+    const nextRoomType = availableKeys.includes(desired) ? desired : availableKeys[0];
+    const isCurrentValid = selectedRoomType && availableKeys.includes(selectedRoomType);
+    // Only auto-select when current selection is empty/invalid.
+    // Do not overwrite user-selected room type on every render.
+    if (!isCurrentValid && nextRoomType && nextRoomType !== selectedRoomType) {
+      setSelectedRoomType(nextRoomType);
+    }
+  }, [venue, travelers, selectedRoomType, effectiveRoomTypes]);
+
+  const partyTypesKey = Array.isArray(venue?.partyTypes) ? [...venue.partyTypes].map(String).sort().join("|") : "";
+  useEffect(() => {
+    if (!venue?._id) return;
+    const opts = partyTypesForVenue(venue.partyTypes);
+    if (opts.length === 0) {
+      setSelectedPartyType("");
+      return;
+    }
+    setSelectedPartyType((prev) => (prev && opts.some((o) => o.value === prev) ? prev : opts[0].value));
+  }, [venue?._id, partyTypesKey]);
+
+  useEffect(() => {
+    if (!isBanquetVenue) return;
+    setSelectedMenu(null);
+    setMenuGuests(1);
+  }, [isBanquetVenue]);
 
   const handleSubmitReview = async (e) => {
     e.preventDefault();
@@ -214,7 +316,36 @@ const VenueDetails = () => {
   }
 
   const handleBookNow = () => {
-    const price = Number(venue.pricePerDay || 0);
+    if (venuePartyOptions.length > 0 && !selectedPartyType) {
+      alert("Please select a party type for your event.");
+      return;
+    }
+    const price = Number(selectedRoomPrice || 0);
+    if (isBanquetVenue) {
+      const total = price;
+      navigate("/booking", {
+        state: {
+          venueId: venue._id,
+          date,
+          travelers: 1,
+          guestCount: banquetCapacityUnits,
+          isBanquetVenue: true,
+          checkInTime,
+          checkOutTime: "",
+          venueName: venue.name,
+          price,
+          selectedRoomType: "",
+          total,
+          selectedMenu: null,
+          menuPrice: null,
+          menuGuests: null,
+          totalFoodCost: 0,
+          partyType: venuePartyOptions.length > 0 ? selectedPartyType : "",
+          partyTypeRequired: venuePartyOptions.length > 0,
+        },
+      });
+      return;
+    }
     const venueTotalAmount = travelers * price;
     const foodCost = selectedMenu ? (Number(selectedMenu.menuPrice) || 0) * Math.max(0, menuGuests) : 0;
     const total = venueTotalAmount + foodCost;
@@ -227,11 +358,14 @@ const VenueDetails = () => {
         checkOutTime,
         venueName: venue.name,
         price,
+        selectedRoomType,
         total,
         selectedMenu: selectedMenu ? selectedMenu.menuName : null,
         menuPrice: selectedMenu ? Number(selectedMenu.menuPrice) : null,
         menuGuests: selectedMenu ? Math.max(0, menuGuests) : null,
         totalFoodCost: foodCost,
+        partyType: venuePartyOptions.length > 0 ? selectedPartyType : "",
+        partyTypeRequired: venuePartyOptions.length > 0,
       },
     });
   };
@@ -361,32 +495,63 @@ const VenueDetails = () => {
               )}
             </div>
 
-            {/* Available Food Packages - always show below Amenities */}
-            <div className="bg-white p-6 rounded-2xl border border-gray-100">
-              <h3 className="text-2xl font-bold text-gray-900 mb-4">🍽 Available Food Packages</h3>
-              {venueMenus.length > 0 ? (
-                <>
-                  <div className="space-y-3">
-                    {venueMenus.map((m, index) => (
-                      <label key={index} className="flex items-center gap-3 p-3 rounded-xl border-2 border-gray-100 hover:border-[#1E40AF]/30 cursor-pointer">
-                        <input
-                          type="radio"
-                          name="venueMenu"
-                          checked={selectedMenu === m}
-                          onChange={() => setSelectedMenu(m)}
-                          className="w-4 h-4 text-[#1E40AF]"
-                        />
-                        <span className="font-semibold text-gray-900 flex-1">{m.menuName}</span>
-                        <span className="text-[#10B981] font-medium">NPR {Number(m.menuPrice).toLocaleString()} per person</span>
-                      </label>
-                    ))}
-                  </div>
-                  <p className="text-sm text-gray-500 mt-2">Select a package and enter number of guests for food in the booking card.</p>
-                </>
-              ) : (
-                <p className="text-gray-500">No food packages added for this venue.</p>
-              )}
-            </div>
+            {/* Food packages — hidden for banquet (flat day-rate events) */}
+            {!isBanquetVenue && (
+              <div className="bg-white p-6 rounded-2xl border border-gray-100">
+                <h3 className="text-2xl font-bold text-gray-900 mb-4">🍽 Available Food Packages</h3>
+                {venueMenus.length > 0 ? (
+                  <>
+                    <div className="space-y-3">
+                      {venueMenus.map((m, index) => (
+                        <label key={index} className="flex items-center gap-3 p-3 rounded-xl border-2 border-gray-100 hover:border-[#1E40AF]/30 cursor-pointer">
+                          <input
+                            type="radio"
+                            name="venueMenu"
+                            checked={selectedMenu === m}
+                            onChange={() => setSelectedMenu(m)}
+                            className="w-4 h-4 text-[#1E40AF]"
+                          />
+                          <span className="font-semibold text-gray-900 flex-1">{m.menuName}</span>
+                          <span className="text-[#10B981] font-medium">NPR {Number(m.menuPrice).toLocaleString()} per person</span>
+                        </label>
+                      ))}
+                    </div>
+                    <p className="text-sm text-gray-500 mt-2">Select a package and enter number of guests for food in the booking card.</p>
+                  </>
+                ) : (
+                  <p className="text-gray-500">No food packages added for this venue.</p>
+                )}
+              </div>
+            )}
+
+            {venuePartyOptions.length > 0 && (
+              <div className="bg-white p-6 rounded-2xl border border-gray-100">
+                <h3 className="text-2xl font-bold text-gray-900 mb-2">Party type</h3>
+                <p className="text-sm text-gray-500 mb-4">
+                  Select the kind of event you are booking. This is saved with your reservation
+                  {isBanquetVenue ? " (choose event start time in the booking panel on the right)." : " (choose check-in / check-out times in the booking panel on the right)."}
+                </p>
+                <div className="space-y-2">
+                  {venuePartyOptions.map((opt) => (
+                    <label
+                      key={opt.value}
+                      className={`flex items-center gap-3 p-3 rounded-xl border-2 cursor-pointer transition-colors ${
+                        selectedPartyType === opt.value ? "border-[#1E40AF] bg-blue-50/50" : "border-gray-100 hover:border-[#1E40AF]/30"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="venuePartyType"
+                        checked={selectedPartyType === opt.value}
+                        onChange={() => setSelectedPartyType(opt.value)}
+                        className="w-4 h-4 text-[#1E40AF]"
+                      />
+                      <span className="font-medium text-gray-900">{opt.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* What's Included */}
             <div className="bg-gradient-to-br from-gray-50 to-white p-6 rounded-2xl border border-gray-100">
@@ -629,9 +794,11 @@ const VenueDetails = () => {
             <div className="sticky top-6 bg-white rounded-xl border-2 border-gray-100 shadow-2xl p-6 space-y-6">
               <div>
                 <div className="text-3xl font-bold bg-gradient-to-r from-[#1E40AF] to-[#10B981] bg-clip-text text-transparent mb-2">
-                  NPR {Number(venue.pricePerDay || 0).toLocaleString()}
+                  NPR {Number(selectedRoomPrice || 0).toLocaleString()}
                 </div>
-                <p className="text-gray-600">per day</p>
+                <p className="text-gray-600">
+                  {isBanquetVenue ? "per day (event booking)" : "per person (based on room type)"}
+                </p>
               </div>
 
               <div className="border-t border-gray-200 pt-4">
@@ -650,20 +817,48 @@ const VenueDetails = () => {
                 />
               </div>
 
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-3 flex items-center gap-2">
-                  <FaUsers className="text-[#1E40AF]" /> Number of Travelers
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  value={travelers}
-                  onChange={(e) => setTravelers(Math.max(1, Number(e.target.value)))}
-                  className="w-full px-4 py-3 bg-gray-50 border-2 border-gray-200 rounded-lg focus:border-[#1E40AF] focus:outline-none transition-colors"
-                />
-              </div>
+              {!isBanquetVenue && (
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-3">Room type</label>
+                  <select
+                    value={selectedRoomType}
+                    onChange={(e) => setSelectedRoomType(e.target.value)}
+                    className="w-full px-4 py-3 bg-gray-50 border-2 border-gray-200 rounded-lg focus:border-[#1E40AF] focus:outline-none transition-colors"
+                  >
+                    {effectiveRoomTypes.map((room) => {
+                      const displayPrice =
+                        pricedRoomTypes.length > 0
+                          ? Number(venue?.roomPricing?.[room.key]) || 0
+                          : Number(venue?.pricePerDay) || 0;
+                      return (
+                        <option key={room.key} value={room.key}>
+                          {room.label} - NPR {displayPrice.toLocaleString()}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  <p className="text-xs text-gray-500 mt-2">
+                    {selectedRoomMeta?.description || "Choose your preferred room type."}
+                  </p>
+                </div>
+              )}
 
-              {venueMenus.length > 0 && (
+              {!isBanquetVenue && (
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-3 flex items-center gap-2">
+                    <FaUsers className="text-[#1E40AF]" /> Number of Travelers
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={travelers}
+                    onChange={(e) => setTravelers(Math.max(1, Number(e.target.value)))}
+                    className="w-full px-4 py-3 bg-gray-50 border-2 border-gray-200 rounded-lg focus:border-[#1E40AF] focus:outline-none transition-colors"
+                  />
+                </div>
+              )}
+
+              {!isBanquetVenue && venueMenus.length > 0 && (
                 <>
                   <div>
                     <label className="block text-sm font-semibold text-gray-700 mb-3">Number of guests (for food)</label>
@@ -699,7 +894,7 @@ const VenueDetails = () => {
 
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
-                  <FaRegClock className="text-[#1E40AF]" /> Check-in time
+                  <FaRegClock className="text-[#1E40AF]" /> {isBanquetVenue ? "Event start time" : "Check-in time"}
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-3">
                   {timeSlots.map((time) => (
@@ -717,49 +912,65 @@ const VenueDetails = () => {
                     </button>
                   ))}
                 </div>
-                <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2 mt-3">
-                  <FaRegClock className="text-[#10B981]" /> Check-out time
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {timeSlots.map((time) => {
-                    const disabled = timeSlotIndex(time) < timeSlotIndex(checkInTime);
-                    return (
-                      <button
-                        key={time}
-                        type="button"
-                        disabled={disabled}
-                        onClick={() => setCheckOut(time)}
-                        className={`w-full px-3 py-2 rounded-lg font-medium transition-all text-sm ${
-                          disabled
-                            ? "bg-gray-100 text-gray-400 cursor-not-allowed border border-gray-200"
-                            : time === checkOutTime
-                              ? "bg-gradient-to-r from-[#10B981] to-[#059669] text-white border-0"
-                              : "bg-white border-2 border-gray-200 hover:border-[#10B981] text-gray-700"
-                        }`}
-                      >
-                        {time}
-                      </button>
-                    );
-                  })}
-                </div>
-                {!isCheckOutValid && (
-                  <p className="text-amber-600 text-xs mt-1">Check-out must be at or after check-in.</p>
+                {!isBanquetVenue && (
+                  <>
+                    <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2 mt-3">
+                      <FaRegClock className="text-[#10B981]" /> Check-out time
+                    </label>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {timeSlots.map((time) => {
+                        const disabled = timeSlotIndex(time) < timeSlotIndex(checkInTime);
+                        return (
+                          <button
+                            key={time}
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => setCheckOut(time)}
+                            className={`w-full px-3 py-2 rounded-lg font-medium transition-all text-sm ${
+                              disabled
+                                ? "bg-gray-100 text-gray-400 cursor-not-allowed border border-gray-200"
+                                : time === checkOutTime
+                                  ? "bg-gradient-to-r from-[#10B981] to-[#059669] text-white border-0"
+                                  : "bg-white border-2 border-gray-200 hover:border-[#10B981] text-gray-700"
+                            }`}
+                          >
+                            {time}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {!isCheckOutValid && (
+                      <p className="text-amber-600 text-xs mt-1">Check-out must be at or after check-in.</p>
+                    )}
+                  </>
                 )}
                 <p className="text-gray-500 text-xs mt-2">
-                  {checkInTime} – {checkOutTime}
+                  {isBanquetVenue ? `Event start: ${checkInTime}` : `${checkInTime} – ${checkOutTime}`}
                 </p>
               </div>
 
               <div className="border-t border-gray-200 pt-4">
                 <div className="space-y-2 mb-4">
                   <div className="flex justify-between text-gray-600">
-                    <span>Venue ({travelers} × NPR {Number(venue.pricePerDay || 0).toLocaleString()})</span>
+                    <span>
+                      {isBanquetVenue
+                        ? `Price per day (NPR ${Number(selectedRoomPrice || 0).toLocaleString()})`
+                        : `${selectedRoomMeta?.label || "Room"} (${travelers} × NPR ${Number(selectedRoomPrice || 0).toLocaleString()})`}
+                    </span>
                     <span>NPR {venueTotal.toLocaleString()}</span>
                   </div>
-                  {selectedMenu && (
+                  {!isBanquetVenue && selectedMenu && (
                     <div className="flex justify-between text-gray-600">
                       <span>Food ({selectedMenu.menuName})</span>
                       <span>NPR {totalFoodCost.toLocaleString()}</span>
+                    </div>
+                  )}
+                  {venuePartyOptions.length > 0 && selectedPartyType && (
+                    <div className="flex justify-between text-gray-600">
+                      <span>Party type</span>
+                      <span className="font-medium text-gray-800">
+                        {venuePartyOptions.find((o) => o.value === selectedPartyType)?.label || selectedPartyType}
+                      </span>
                     </div>
                   )}
                 </div>
@@ -771,17 +982,25 @@ const VenueDetails = () => {
                 </div>
                 <button 
                   onClick={() => {
-                    if (!isCheckOutValid) {
+                    if (!isBanquetVenue && !isCheckOutValid) {
                       alert("Please select a check-out time at or after check-in time.");
                       return;
                     }
-                    if (availability && availability.remaining !== null && (availability.remaining === 0 || travelers > availability.remaining)) {
+                    const needGuests = isBanquetVenue ? banquetCapacityUnits : travelers;
+                    if (availability && availability.remaining !== null && (availability.remaining === 0 || needGuests > availability.remaining)) {
                       alert("The hotel is fully booked for this date. Please choose another date.");
                       return;
                     }
                     handleBookNow();
                   }}
-                  disabled={!isCheckOutValid || (availability && availability.remaining !== null && (availability.remaining === 0 || travelers > availability.remaining))}
+                  disabled={
+                    (!isBanquetVenue && !isCheckOutValid) ||
+                    (venuePartyOptions.length > 0 && !selectedPartyType) ||
+                    (availability &&
+                      availability.remaining !== null &&
+                      (availability.remaining === 0 ||
+                        (isBanquetVenue ? banquetCapacityUnits > availability.remaining : travelers > availability.remaining)))
+                  }
                   className="w-full bg-gradient-to-r from-[#1E40AF] to-[#10B981] text-white hover:from-[#1E3A8A] hover:to-[#059669] shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition-all py-6 text-lg font-semibold rounded-lg disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
                 >
                   Book Now

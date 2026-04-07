@@ -1,5 +1,18 @@
 const mongoose = require("mongoose");
 
+const roomPricingSchema = new mongoose.Schema(
+  {
+    single: { type: Number, min: 0, default: 0 },
+    double: { type: Number, min: 0, default: 0 },
+    twin: { type: Number, min: 0, default: 0 },
+    triple: { type: Number, min: 0, default: 0 },
+    deluxe: { type: Number, min: 0, default: 0 },
+    executive: { type: Number, min: 0, default: 0 },
+    suite: { type: Number, min: 0, default: 0 },
+  },
+  { _id: false }
+);
+
 const venueSchema = new mongoose.Schema({
   name: { type: String, required: true },
   description: { type: String },
@@ -19,6 +32,7 @@ const venueSchema = new mongoose.Schema({
   
   capacity: { type: Number, required: true },
   pricePerDay: { type: Number, required: true },
+  roomPricing: { type: roomPricingSchema, default: () => ({}) },
   images: [{ type: String }],
   amenities: [{ type: String }],
   
@@ -34,6 +48,9 @@ const venueSchema = new mongoose.Schema({
     menuName: { type: String, required: true },
     menuPrice: { type: Number, required: true, min: 0 },
   }],
+
+  /** Party / event types this venue can host (vendor-selected). */
+  partyTypes: [{ type: String, trim: true }],
   
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now },

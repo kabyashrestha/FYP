@@ -42,8 +42,12 @@ const OAuthSuccess = () => {
   }, [navigate, searchParams]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center">
-      <p className="text-gray-700 font-semibold">Logging you in...</p>
+    <div className="lumina-page flex items-center justify-center">
+      <div className="lumina-card w-full max-w-md p-8 text-center">
+        <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-[#1E40AF] border-t-transparent" />
+        <p className="text-lg font-semibold text-slate-800">Completing your login...</p>
+        <p className="mt-2 text-sm text-slate-600">Please wait while we redirect you.</p>
+      </div>
     </div>
   );
 };

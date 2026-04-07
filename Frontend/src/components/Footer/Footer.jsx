@@ -3,7 +3,9 @@ import { FaFacebook, FaTwitter, FaInstagram, FaLinkedin, FaEnvelope, FaPhone } f
 
 const Footer = () => {
   return (
-    <footer className="bg-gradient-to-br from-gray-900 via-gray-800 to-black text-white">
+    <footer className="relative mt-12 overflow-hidden bg-gradient-to-br from-slate-950 via-slate-900 to-slate-800 text-white">
+      <div className="pointer-events-none absolute -top-20 left-10 h-56 w-56 rounded-full bg-blue-400/20 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-20 right-10 h-64 w-64 rounded-full bg-emerald-400/20 blur-3xl" />
       <div className="max-w-7xl mx-auto px-6 py-16">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-12">
           {/* Brand Section */}
@@ -16,37 +18,37 @@ const Footer = () => {
                 Lumina
               </span>
             </div>
-            <p className="text-gray-400 text-sm leading-relaxed">
+            <p className="text-slate-300 text-sm leading-relaxed">
               Premium venue booking platform connecting you with exceptional spaces for your memorable events.
             </p>
           </div>
 
           {/* Quick Links */}
           <div>
-            <h3 className="text-lg font-bold mb-4 text-[#14B8A6]">Quick Links</h3>
+            <h3 className="text-lg font-bold mb-4 text-emerald-300">Quick Links</h3>
             <ul className="space-y-3">
               <li>
-                <Link to="/" className="text-gray-400 hover:text-[#10B981] transition-colors">
+                <Link to="/" className="text-slate-300 hover:text-emerald-300 transition-colors">
                   Home
                 </Link>
               </li>
               <li>
-                <Link to="/venue" className="text-gray-400 hover:text-[#10B981] transition-colors">
+                <Link to="/venue" className="text-slate-300 hover:text-emerald-300 transition-colors">
                   Venues
                 </Link>
               </li>
               <li>
-                <Link to="/about" className="text-gray-400 hover:text-[#10B981] transition-colors">
+                <Link to="/about" className="text-slate-300 hover:text-emerald-300 transition-colors">
                   About Us
                 </Link>
               </li>
               <li>
-                <Link to="/contact" className="text-gray-400 hover:text-[#10B981] transition-colors">
+                <Link to="/contact" className="text-slate-300 hover:text-emerald-300 transition-colors">
                   Contact
                 </Link>
               </li>
               <li>
-                <Link to="/vendor-register" className="text-gray-400 hover:text-[#10B981] transition-colors">
+                <Link to="/vendor-register" className="text-slate-300 hover:text-emerald-300 transition-colors">
                   Be a Vendor
                 </Link>
               </li>
@@ -55,14 +57,14 @@ const Footer = () => {
 
           {/* Contact Info */}
           <div>
-            <h3 className="text-lg font-bold mb-4 text-[#14B8A6]">Contact</h3>
-            <ul className="space-y-3 text-gray-400 text-sm">
+            <h3 className="text-lg font-bold mb-4 text-emerald-300">Contact</h3>
+            <ul className="space-y-3 text-slate-300 text-sm">
               <li className="flex items-center space-x-2">
-                <FaEnvelope className="text-[#10B981]" />
+                <FaEnvelope className="text-emerald-300" />
                 <span>info@lumina.com</span>
               </li>
               <li className="flex items-center space-x-2">
-                <FaPhone className="text-[#10B981]" />
+                <FaPhone className="text-emerald-300" />
                 <span>+977 015708624</span>
               </li>
             </ul>
@@ -70,27 +72,27 @@ const Footer = () => {
 
           {/* Social Media */}
           <div>
-            <h3 className="text-lg font-bold mb-4 text-[#14B8A6]">Follow Us</h3>
+            <h3 className="text-lg font-bold mb-4 text-emerald-300">Follow Us</h3>
             <div className="flex space-x-4">
-              <a href="#" className="w-10 h-10 bg-gray-800 rounded-lg flex items-center justify-center hover:bg-[#1E40AF] transition-colors group">
-                <FaFacebook className="text-gray-400 group-hover:text-white" />
+              <a href="#" className="w-10 h-10 bg-white/10 rounded-lg flex items-center justify-center hover:bg-[#1E40AF] transition-colors group">
+                <FaFacebook className="text-slate-300 group-hover:text-white" />
               </a>
-              <a href="#" className="w-10 h-10 bg-gray-800 rounded-lg flex items-center justify-center hover:bg-[#1E40AF] transition-colors group">
-                <FaTwitter className="text-gray-400 group-hover:text-white" />
+              <a href="#" className="w-10 h-10 bg-white/10 rounded-lg flex items-center justify-center hover:bg-[#1E40AF] transition-colors group">
+                <FaTwitter className="text-slate-300 group-hover:text-white" />
               </a>
-              <a href="#" className="w-10 h-10 bg-gray-800 rounded-lg flex items-center justify-center hover:bg-[#10B981] transition-colors group">
-                <FaInstagram className="text-gray-400 group-hover:text-white" />
+              <a href="#" className="w-10 h-10 bg-white/10 rounded-lg flex items-center justify-center hover:bg-[#10B981] transition-colors group">
+                <FaInstagram className="text-slate-300 group-hover:text-white" />
               </a>
-              <a href="#" className="w-10 h-10 bg-gray-800 rounded-lg flex items-center justify-center hover:bg-[#14B8A6] transition-colors group">
-                <FaLinkedin className="text-gray-400 group-hover:text-white" />
+              <a href="#" className="w-10 h-10 bg-white/10 rounded-lg flex items-center justify-center hover:bg-[#14B8A6] transition-colors group">
+                <FaLinkedin className="text-slate-300 group-hover:text-white" />
               </a>
             </div>
           </div>
         </div>
 
         {/* Copyright */}
-        <div className="border-t border-gray-700 mt-12 pt-8 text-center">
-          <p className="text-gray-400 text-sm">
+        <div className="border-t border-white/15 mt-12 pt-8 text-center">
+          <p className="text-slate-300 text-sm">
             &copy; {new Date().getFullYear()} <span className="text-[#10B981] font-semibold">Lumina</span>. All rights reserved.
           </p>
         </div>

@@ -3,16 +3,37 @@ const User = require("../models/User");
 const Venue = require("../models/Venue");
 const VenueCategory = require("../models/VenueCategory");
 const Booking = require("../models/Booking");
-const path = require("path");
 const mongoose = require("mongoose");
+const {
+  getRelativeDocPath,
+  normalizeRoomPricing,
+  getLowestRoomPrice,
+} = require("../utils/vendorVenueUtils");
+
+const normalizePartyTypes = (val) => {
+  if (val == null) return [];
+  let arr = val;
+  if (typeof val === "string") {
+    const t = val.trim();
+    if (t.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(t);
+        arr = Array.isArray(parsed) ? parsed : [];
+      } catch {
+        arr = t.split(",").map((s) => s.trim());
+      }
+    } else {
+      arr = t.split(",").map((s) => s.trim());
+    }
+  }
+  if (!Array.isArray(arr)) return [];
+  const cleaned = arr
+    .map((s) => String(s).trim())
+    .filter((s) => s.length > 0 && s.length <= 80);
+  return [...new Set(cleaned)].slice(0, 30);
+};
 
 const API_BASE = process.env.API_BASE_URL || "http://127.0.0.1:3001";
-
-// Store path relative to uploads dir for static serving: vendor-documents/filename
-function getRelativeDocPath(fullPath) {
-  const base = path.basename(fullPath);
-  return `vendor-documents/${base}`;
-}
 
 // POST /api/vendor/apply - JWT required, multer single file
 const submitApplication = async (req, res) => {
@@ -89,6 +110,7 @@ const getMyVenues = async (req, res) => {
     const venues = await Venue.find({ vendor: vendorId })
       .populate("category", "name icon")
       .sort({ createdAt: -1 });
+    res.set("Cache-Control", "no-store, no-cache, must-revalidate");
     res.json(venues);
   } catch (error) {
     console.error("Error fetching vendor venues:", error);
@@ -127,12 +149,14 @@ const createMyVenue = async (req, res) => {
       category,
       capacity,
       pricePerDay,
+      roomPricing: roomPricingRaw,
       images: imagesRaw,
       amenities,
       contactPhone,
       contactEmail,
       mapLink,
       menu: menuRaw,
+      partyTypes: partyTypesRaw,
     } = req.body;
 
     const normalizeMenu = (val) => {
@@ -153,9 +177,13 @@ const createMyVenue = async (req, res) => {
     };
     const images = normalizeUrlArray(imagesRaw);
 
-    if (!name?.trim() || !address?.trim() || !city?.trim() || !capacity || !pricePerDay) {
+    const roomPricing = normalizeRoomPricing(roomPricingRaw);
+    const lowestRoomPrice = getLowestRoomPrice(roomPricing);
+    const basePrice = Math.max(0, Number(pricePerDay) || 0);
+
+    if (!name?.trim() || !address?.trim() || !city?.trim() || !capacity || (!basePrice && !lowestRoomPrice)) {
       return res.status(400).json({
-        message: "Missing required fields: name, address, city, capacity, pricePerDay",
+        message: "Missing required fields: name, address, city, capacity, and pricing (base price or room prices)",
       });
     }
 
@@ -177,6 +205,7 @@ const createMyVenue = async (req, res) => {
     if (!catDoc) return res.status(400).json({ message: "Invalid category" });
 
     const menu = normalizeMenu(menuRaw);
+    const partyTypes = normalizePartyTypes(partyTypesRaw);
     const venue = await Venue.create({
       name: name.trim(),
       description: description || "",
@@ -185,13 +214,15 @@ const createMyVenue = async (req, res) => {
       category: categoryId,
       vendor: vendorId,
       capacity: Number(capacity),
-      pricePerDay: Number(pricePerDay),
+      pricePerDay: basePrice || lowestRoomPrice,
+      roomPricing,
       images,
       amenities: Array.isArray(amenities) ? amenities : (typeof amenities === "string" ? amenities.split(",").map((s) => s.trim()).filter(Boolean) : []),
       contactPhone: contactPhone || "",
       contactEmail: contactEmail || "",
       mapLink: mapLink?.trim() || "",
       menu,
+      partyTypes,
       isApproved: false,
       isActive: true,
     });
@@ -240,12 +271,14 @@ const updateMyVenue = async (req, res) => {
       "city",
       "capacity",
       "pricePerDay",
+      "roomPricing",
       "images",
       "amenities",
       "contactPhone",
       "contactEmail",
       "mapLink",
       "menu",
+      "partyTypes",
     ];
     const normalizeUrlArray = (val) => {
       if (Array.isArray(val)) return val.map((s) => String(s).trim()).filter(Boolean);
@@ -256,11 +289,17 @@ const updateMyVenue = async (req, res) => {
     for (const key of allowed) {
       if (req.body[key] !== undefined) {
         if (key === "capacity" || key === "pricePerDay") updates[key] = Number(req.body[key]);
+        else if (key === "roomPricing") updates[key] = normalizeRoomPricing(req.body[key]);
         else if (key === "images" || key === "amenities") updates[key] = normalizeUrlArray(req.body[key]);
         else if (key === "mapLink") updates[key] = typeof req.body[key] === "string" ? req.body[key].trim() : "";
         else if (key === "menu") updates[key] = normalizeMenu(req.body[key]);
+        else if (key === "partyTypes") updates[key] = normalizePartyTypes(req.body[key]);
         else updates[key] = typeof req.body[key] === "string" ? req.body[key].trim() : req.body[key];
       }
+    }
+    if (Object.prototype.hasOwnProperty.call(updates, "roomPricing") && !Object.prototype.hasOwnProperty.call(updates, "pricePerDay")) {
+      const lowestRoomPrice = getLowestRoomPrice(updates.roomPricing);
+      if (lowestRoomPrice > 0) updates.pricePerDay = lowestRoomPrice;
     }
     updates.updatedAt = new Date();
 
@@ -268,10 +307,34 @@ const updateMyVenue = async (req, res) => {
     if (Object.prototype.hasOwnProperty.call(req.body, "menu")) {
       updates.menu = normalizeMenu(req.body.menu);
     }
+    // Same for party types (vendor toggles must persist even if other fields unchanged)
+    if (Object.prototype.hasOwnProperty.call(req.body, "partyTypes")) {
+      updates.partyTypes = normalizePartyTypes(req.body.partyTypes);
+    }
 
-    const updated = await Venue.findByIdAndUpdate(venueId, { $set: updates }, { new: true, runValidators: true })
+    // Category must be applied on PATCH (not only in the generic allowed loop) so vendor can switch e.g. to Banquet
+    if (req.body.category != null && String(req.body.category).trim() !== "") {
+      const categoryId = String(req.body.category).trim();
+      if (!mongoose.isValidObjectId(categoryId)) {
+        return res.status(400).json({ message: "Invalid category id" });
+      }
+      const catDoc = await VenueCategory.findById(categoryId);
+      if (!catDoc) {
+        return res.status(400).json({ message: "Invalid category" });
+      }
+      updates.category = categoryId;
+    }
+
+    const updated = await Venue.findOneAndUpdate(
+      { _id: venueId, vendor: vendorId },
+      { $set: updates },
+      { new: true, runValidators: true }
+    )
       .populate("category", "name")
       .populate("vendor", "name email");
+    if (!updated) {
+      return res.status(404).json({ message: "Venue not found or access denied" });
+    }
     res.json({ message: "Venue updated", venue: updated });
   } catch (error) {
     console.error("Vendor update venue error:", error);

@@ -210,7 +210,7 @@ const HomePage = () => {
   return (
     <div className="bg-white min-h-screen">
 
-      {/* ---------- HERO ---------- */}
+      {/* Hero section */}
       <div className="bg-gradient-to-br from-gray-50 via-white to-gray-50">
         <div className="max-w-7xl mx-auto px-6 py-24 grid md:grid-cols-2 gap-16 items-center">
           <div className="space-y-6">
@@ -253,7 +253,7 @@ const HomePage = () => {
           </div>
         </div>
 
-        {/* ---------- SEARCH BAR ---------- */}
+        {/* Search bar */}
         <div className="max-w-6xl mx-auto px-6 pb-20 -mt-10">
           <div className="bg-white rounded-2xl shadow-2xl border border-gray-100 p-8 grid md:grid-cols-5 gap-6 items-end">
             <div>
@@ -319,7 +319,7 @@ const HomePage = () => {
         </div>
       </div>
 
-      {/* ---------- POPULAR ---------- */}
+      {/* Popular venues */}
       <section className="bg-white py-24">
         <div className="text-center mb-12">
           <h2 className="text-4xl md:text-5xl font-bold text-gray-900 mb-4">
@@ -340,8 +340,7 @@ const HomePage = () => {
         )}
       </section>
 
-      {/* ---------- VENUE MAP ---------- */}
-      {/* Temporarily commented out - Enable when Google Maps API key is configured */}
+      {/* Venue map - disabled until Google Maps API key is configured */}
       {/* 
       <section className="bg-white py-20">
         <h2 className="text-4xl font-bold text-center text-gray-800">
@@ -356,7 +355,7 @@ const HomePage = () => {
       </section>
       */}
 
-      {/* ---------- HOW IT WORKS ---------- */}
+      {/* How it works */}
       <section className="bg-white py-20">
         <h2 className="text-4xl font-bold text-center text-gray-800">
           How It Works
@@ -394,10 +393,10 @@ const HomePage = () => {
         </div>
       </section>
 
-      {/* ---------- TESTIMONIALS (real reviews from DB, 3 only) ---------- */}
+      {/* Testimonials */}
       <TestimonialsSection />
 
-      {/* ---------- What Lumina Means ---------- */}
+      {/* What Lumina means */}
       <section className="bg-gradient-to-r from-[#1E40AF] via-[#2563EB] to-[#10B981] text-white py-16 md:py-24 relative overflow-hidden">
         <div className="absolute inset-0 bg-black/10" aria-hidden="true" />
         <div className="relative z-10 max-w-7xl mx-auto px-6">
