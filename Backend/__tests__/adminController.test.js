@@ -3,23 +3,28 @@ jest.mock("../models/VendorApplication");
 jest.mock("../models/Vendor");
 jest.mock("../models/Booking");
 jest.mock("../models/ContactMessage");
+jest.mock("../models/Venue");
+jest.mock("../models/VenueCategory");
 
 const User = require("../models/User");
 const VendorApplication = require("../models/VendorApplication");
 const Vendor = require("../models/Vendor");
 const Booking = require("../models/Booking");
 const ContactMessage = require("../models/ContactMessage");
+const Venue = require("../models/Venue");
+const VenueCategory = require("../models/VenueCategory");
 const {
   updateBookingStatus,
   toggleBlockUser,
   approveVendorApplication,
   rejectVendorApplication,
   getContactMessages,
+  createVenue,
 } = require("../controllers/adminController");
 
 function mockRes() {
   const res = {};
-  res.status = jest.fn().mockReturnValue(res);
+  res.status = jest.fn().mockReturnValue(res)
   res.json = jest.fn().mockReturnValue(res);
   return res;
 }
@@ -29,6 +34,19 @@ function mockBookingUpdateChain(result) {
   const q2 = { populate: jest.fn(() => q3) };
   const q1 = { populate: jest.fn(() => q2) };
   return q1;
+}
+
+function validAdminCreateVenueBody(overrides = {}) {
+  return {
+    name: "Grand Hall",
+    address: "1 Main St",
+    city: "Kathmandu",
+    category: "507f1f77bcf86cd799439011",
+    vendor: "507f1f77bcf86cd799439012",
+    capacity: 200,
+    pricePerDay: 1500,
+    ...overrides,
+  };
 }
 
 describe("adminController (selected handlers)", () => {
@@ -74,6 +92,21 @@ describe("adminController (selected handlers)", () => {
       expect(res.json).toHaveBeenCalledWith({
         message: "Booking completed",
         booking,
+      });
+    });
+
+    it("rejects reopening a cancelled booking back to confirmed", async () => {
+      const cancelledBooking = { _id: "b1", status: "cancelled" };
+      Booking.findById.mockResolvedValue(cancelledBooking);
+      const req = { params: { bookingId: "b1" }, body: { status: "confirmed" } };
+      const res = mockRes();
+
+      await updateBookingStatus(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(Booking.findByIdAndUpdate).not.toHaveBeenCalled();
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Cancelled bookings cannot be reopened",
       });
     });
   });
@@ -158,6 +191,30 @@ describe("adminController (selected handlers)", () => {
         })
       );
     });
+
+    it("rejects approval when the application has no verification document", async () => {
+      const appDoc = {
+        _id: applicationId,
+        status: "pending",
+        userId: "user-v1",
+        fullName: "Vendor Name",
+        hotelOrVenueName: "Hotel H",
+        idNumber: "ID-1",
+        documentImagePath: "",
+        save: jest.fn().mockResolvedValue(),
+      };
+      VendorApplication.findById.mockResolvedValue(appDoc);
+      User.findById.mockResolvedValue({ _id: "user-v1", vendorInfo: {} });
+
+      const req = { params: { applicationId }, user: { id: "admin1" } };
+      const res = mockRes();
+      await approveVendorApplication(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(User.findByIdAndUpdate).not.toHaveBeenCalled();
+      expect(Vendor.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(appDoc.save).not.toHaveBeenCalled();
+    });
   });
 
   describe("rejectVendorApplication", () => {
@@ -200,6 +257,61 @@ describe("adminController (selected handlers)", () => {
       await getContactMessages(req, res);
       expect(sortMock).toHaveBeenCalledWith({ createdAt: -1 });
       expect(res.json).toHaveBeenCalledWith(list);
+    });
+  });
+
+  describe("createVenue (360° / panoramaImage)", () => {
+    beforeEach(() => {
+      VenueCategory.findById.mockResolvedValue({ _id: "507f1f77bcf86cd799439011" });
+      User.findById.mockResolvedValue({ _id: "507f1f77bcf86cd799439012", role: "vendor" });
+      Venue.create.mockResolvedValue({ _id: "newVenueId" });
+      Venue.findById.mockReturnValue({
+        populate: jest.fn().mockReturnValue({
+          populate: jest.fn().mockResolvedValue({ _id: "newVenueId", name: "Grand Hall" }),
+        }),
+      });
+    });
+
+    it("passes trimmed panoramaImage string to Venue.create", async () => {
+      const url = "  https://cdn.example.com/venues/pano.jpg  ";
+      const req = {
+        body: validAdminCreateVenueBody({ panoramaImage: url }),
+        user: { id: "admin1" },
+      };
+      const res = mockRes();
+      await createVenue(req, res);
+
+      expect(Venue.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          panoramaImage: "https://cdn.example.com/venues/pano.jpg",
+        })
+      );
+      expect(res.status).toHaveBeenCalledWith(201);
+    });
+
+    it("stores empty panoramaImage when value is null or non-string", async () => {
+      for (const panoramaImage of [null, undefined, 99, {}]) {
+        jest.clearAllMocks();
+        VenueCategory.findById.mockResolvedValue({ _id: "507f1f77bcf86cd799439011" });
+        User.findById.mockResolvedValue({ _id: "507f1f77bcf86cd799439012", role: "vendor" });
+        Venue.create.mockResolvedValue({ _id: "newVenueId" });
+        Venue.findById.mockReturnValue({
+          populate: jest.fn().mockReturnValue({
+            populate: jest.fn().mockResolvedValue({ _id: "newVenueId" }),
+          }),
+        });
+
+        const req = {
+          body: validAdminCreateVenueBody({ panoramaImage }),
+          user: { id: "admin1" },
+        };
+        const res = mockRes();
+        await createVenue(req, res);
+
+        expect(Venue.create).toHaveBeenCalledWith(
+          expect.objectContaining({ panoramaImage: "" })
+        );
+      }
     });
   });
 });

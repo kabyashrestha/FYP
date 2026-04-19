@@ -374,6 +374,7 @@ const createVenue = async (req, res) => {
       capacity,
       pricePerDay,
       images,
+      panoramaImage,
       amenities,
       contactPhone,
       contactEmail,
@@ -440,6 +441,8 @@ const createVenue = async (req, res) => {
       capacity: Number(capacity),
       pricePerDay: Number(pricePerDay),
       images: Array.isArray(images) ? images : [],
+      panoramaImage:
+        panoramaImage != null && typeof panoramaImage === "string" ? panoramaImage.trim() : "",
       amenities: Array.isArray(amenities) ? amenities : [],
       contactPhone: contactPhone || "",
       contactEmail: contactEmail || "",

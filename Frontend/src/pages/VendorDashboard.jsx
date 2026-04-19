@@ -82,6 +82,7 @@ const VendorDashboard = () => {
       suite: "",
     },
     imageUrls: Array(10).fill(""),
+    panoramaImage: "",
     amenitiesCsv: "",
     contactPhone: "",
     contactEmail: "",
@@ -175,6 +176,7 @@ const VendorDashboard = () => {
         suite: "",
       },
       imageUrls: Array(10).fill(""),
+      panoramaImage: "",
       amenitiesCsv: "",
       contactPhone: "",
       contactEmail: "",
@@ -214,6 +216,7 @@ const VendorDashboard = () => {
         suite: venue.roomPricing?.suite?.toString?.() || "",
       },
       imageUrls,
+      panoramaImage: typeof venue.panoramaImage === "string" ? venue.panoramaImage : "",
       amenitiesCsv: Array.isArray(venue.amenities) ? venue.amenities.join(", ") : "",
       contactPhone: venue.contactPhone || "",
       contactEmail: venue.contactEmail || "",
@@ -305,6 +308,7 @@ const VendorDashboard = () => {
         contactEmail: (f.contactEmail || "").trim(),
         mapLink: (f.mapLink || "").trim(),
         images,
+        panoramaImage: (f.panoramaImage || "").trim(),
       };
     }
 
@@ -332,6 +336,7 @@ const VendorDashboard = () => {
       contactEmail: (f.contactEmail || "").trim(),
       mapLink: (f.mapLink || "").trim(),
       images,
+      panoramaImage: (f.panoramaImage || "").trim(),
     };
   };
 
@@ -408,6 +413,61 @@ const VendorDashboard = () => {
       });
     } catch (err) {
       setFormError(err?.message || "Failed to process uploaded photos.");
+    } finally {
+      e.target.value = "";
+    }
+  };
+
+  /** Equirectangular 360° photos are large; cap longest edge to reduce JSON payload while keeping look-around quality. */
+  const compressPanoramaFile = async (file) => {
+    const originalDataUrl = await readFileAsDataURL(file);
+    try {
+      const img = new Image();
+      img.src = originalDataUrl;
+      await new Promise((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error("Failed to decode image"));
+      });
+      const maxDim = 4096;
+      const w = img.naturalWidth || 1;
+      const h = img.naturalHeight || 1;
+      const scale = Math.min(1, maxDim / Math.max(w, h));
+      if (scale >= 1) return originalDataUrl;
+      const targetW = Math.max(1, Math.round(w * scale));
+      const targetH = Math.max(1, Math.round(h * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas context not available");
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+      return canvas.toDataURL("image/jpeg", 0.85);
+    } catch {
+      return originalDataUrl;
+    }
+  };
+
+  const handlePanoramaFile = async (e) => {
+    const file = (e.target.files || [])[0];
+    if (!file) return;
+    const allowed = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+    if (!allowed.has((file.type || "").toLowerCase())) {
+      setFormError("360° image must be JPEG, PNG, or WebP.");
+      e.target.value = "";
+      return;
+    }
+    const maxBytes = 15 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      setFormError("360° image must be 15MB or smaller.");
+      e.target.value = "";
+      return;
+    }
+    try {
+      setFormError("");
+      const dataUrl = await compressPanoramaFile(file);
+      setForm((prev) => ({ ...prev, panoramaImage: dataUrl }));
+    } catch (err) {
+      setFormError(err?.message || "Failed to read 360° image.");
     } finally {
       e.target.value = "";
     }
@@ -928,6 +988,51 @@ const VendorDashboard = () => {
                       />
                     ))}
                   </div>
+                </div>
+                <div className="md:col-span-2 border border-slate-200 rounded-xl p-4 bg-slate-50/80">
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    360° panoramic view (optional)
+                  </label>
+                  <p className="text-xs text-slate-500 mb-3">
+                    Upload an equirectangular (2:1) photo or paste a direct image URL. Guests can look around on the venue page.
+                  </p>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/jpg,image/png,image/webp"
+                    onChange={handlePanoramaFile}
+                    className="w-full text-sm text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:font-medium hover:file:bg-slate-200"
+                  />
+                  <input
+                    type="text"
+                    value={/^https?:\/\//i.test(form.panoramaImage || "") ? form.panoramaImage : ""}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, panoramaImage: e.target.value }))
+                    }
+                    className="w-full mt-3 px-4 py-2 border border-slate-200 rounded-xl focus:border-slate-400 focus:outline-none text-sm"
+                    placeholder="Or paste image URL (https://…)"
+                  />
+                  {form.panoramaImage &&
+                    (form.panoramaImage.startsWith("data:image") || /^https?:\/\//i.test(form.panoramaImage)) && (
+                      <div className="mt-3 flex flex-wrap items-center gap-3">
+                        <div className="h-16 w-32 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shrink-0">
+                          <img
+                            src={form.panoramaImage}
+                            alt="360 preview"
+                            className="w-full h-full object-cover"
+                            onError={(ev) => {
+                              ev.currentTarget.style.display = "none";
+                            }}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setForm((prev) => ({ ...prev, panoramaImage: "" }))}
+                          className="text-sm font-medium text-red-600 hover:text-red-700"
+                        >
+                          Remove 360° image
+                        </button>
+                      </div>
+                    )}
                 </div>
                 <div className="md:col-span-2">
                   <label className="block text-sm font-medium text-slate-700 mb-1">Amenities (comma-separated)</label>

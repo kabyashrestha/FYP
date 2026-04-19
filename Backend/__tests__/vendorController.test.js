@@ -1,6 +1,7 @@
 jest.mock("../models/VendorApplication");
 jest.mock("../models/User");
 jest.mock("../models/Venue");
+jest.mock("../models/VenueCategory");
 jest.mock("../utils/vendorVenueUtils", () => ({
   getRelativeDocPath: jest.fn((p) => `vendor-documents/${require("path").basename(p)}`),
   normalizeRoomPricing: jest.fn(),
@@ -10,11 +11,14 @@ jest.mock("../utils/vendorVenueUtils", () => ({
 const VendorApplication = require("../models/VendorApplication");
 const User = require("../models/User");
 const Venue = require("../models/Venue");
-const { getRelativeDocPath } = require("../utils/vendorVenueUtils");
+const VenueCategory = require("../models/VenueCategory");
+const { getRelativeDocPath, normalizeRoomPricing, getLowestRoomPrice } = require("../utils/vendorVenueUtils");
 const {
   submitApplication,
   getMyVenues,
   getMyVenueById,
+  createMyVenue,
+  updateMyVenue,
 } = require("../controllers/vendorController");
 
 function mockRes() {
@@ -31,6 +35,16 @@ describe("vendorController", () => {
   beforeEach(() => {
     consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     jest.clearAllMocks();
+    normalizeRoomPricing.mockReturnValue({
+      single: 0,
+      double: 0,
+      twin: 0,
+      triple: 0,
+      deluxe: 0,
+      executive: 0,
+      suite: 0,
+    });
+    getLowestRoomPrice.mockReturnValue(0);
   });
 
   afterEach(() => {

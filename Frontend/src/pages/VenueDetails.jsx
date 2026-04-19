@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useId, useMemo } from "react";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
 import { FaRegClock, FaUsers, FaMapMarkerAlt, FaStar, FaWifi, FaParking, FaUtensils } from "react-icons/fa";
 import { partyTypesForVenue } from "../lib/partyTypes";
@@ -50,6 +50,42 @@ function resolveVenueImage(imageValue) {
   if (raw.startsWith("/uploads/")) return `${BACKEND_BASE}${raw}`;
   if (raw.startsWith("uploads/")) return `${BACKEND_BASE}/${raw}`;
   return raw;
+}
+
+let pannellumLoadPromise = null;
+function ensurePannellumLoaded() {
+  if (typeof window !== "undefined" && window.pannellum?.viewer) return Promise.resolve();
+  if (typeof document === "undefined") return Promise.reject(new Error("no document"));
+  if (pannellumLoadPromise) return pannellumLoadPromise;
+  pannellumLoadPromise = new Promise((resolve, reject) => {
+    if (!document.querySelector('link[href*="pannellum"][rel="stylesheet"]')) {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = "https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.css";
+      document.head.appendChild(link);
+    }
+    const done = () => {
+      if (window.pannellum?.viewer) resolve();
+      else reject(new Error("Pannellum not available"));
+    };
+    const existing = document.querySelector('script[src*="pannellum"]');
+    if (existing) {
+      if (window.pannellum?.viewer) {
+        done();
+        return;
+      }
+      existing.addEventListener("load", done);
+      existing.addEventListener("error", () => reject(new Error("Failed to load 360 viewer")));
+      return;
+    }
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.js";
+    s.async = true;
+    s.onload = done;
+    s.onerror = () => reject(new Error("Failed to load 360 viewer"));
+    document.body.appendChild(s);
+  });
+  return pannellumLoadPromise;
 }
 
 const VenueDetails = () => {
@@ -104,7 +140,7 @@ const VenueDetails = () => {
     isBanquetVenueCategory(venue) || isFlatDailyRateVenue(venue, pricedRoomTypes.length);
   const banquetCapacityUnits = Math.max(1, Number(venue?.capacity) || 1);
   const venueTotal = isBanquetVenue ? selectedRoomPrice : selectedRoomPrice * travelers;
-  const grandTotal = isBanquetVenue ? venueTotal : venueTotal + totalFoodCost;
+  const grandTotal = venueTotal + totalFoodCost;
   const selectedRoomMeta = effectiveRoomTypes.find((room) => room.key === selectedRoomType) || effectiveRoomTypes[0] || null;
 
   const [reviews, setReviews] = useState([]);
@@ -229,11 +265,52 @@ const VenueDetails = () => {
     setSelectedPartyType((prev) => (prev && opts.some((o) => o.value === prev) ? prev : opts[0].value));
   }, [venue?._id, partyTypesKey]);
 
+  const panoramaHostId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const panoramaSrc = useMemo(() => {
+    const raw = venue?.panoramaImage;
+    if (raw == null || typeof raw !== "string") return "";
+    const t = raw.trim();
+    return t ? resolveVenueImage(t) : "";
+  }, [venue?.panoramaImage]);
+
   useEffect(() => {
-    if (!isBanquetVenue) return;
-    setSelectedMenu(null);
-    setMenuGuests(1);
-  }, [isBanquetVenue]);
+    if (!panoramaSrc || !venue?._id) return undefined;
+    let cancelled = false;
+    let viewer = null;
+    const hostId = `pannellum-host-${panoramaHostId}`;
+
+    (async () => {
+      try {
+        await ensurePannellumLoaded();
+        if (cancelled) return;
+        const host = document.getElementById(hostId);
+        if (!host || !host.isConnected) return;
+        host.innerHTML = "";
+        viewer = window.pannellum.viewer(host, {
+          type: "equirectangular",
+          panorama: panoramaSrc,
+          autoLoad: true,
+          showZoomCtrl: true,
+          compass: false,
+        });
+      } catch (e) {
+        console.error("360 viewer:", e);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (viewer && typeof viewer.destroy === "function") {
+        try {
+          viewer.destroy();
+        } catch {
+          /* ignore */
+        }
+      }
+      const host = document.getElementById(hostId);
+      if (host?.isConnected) host.innerHTML = "";
+    };
+  }, [panoramaSrc, venue?._id, panoramaHostId]);
 
   const handleSubmitReview = async (e) => {
     e.preventDefault();
@@ -322,7 +399,8 @@ const VenueDetails = () => {
     }
     const price = Number(selectedRoomPrice || 0);
     if (isBanquetVenue) {
-      const total = price;
+      const foodCost = selectedMenu ? (Number(selectedMenu.menuPrice) || 0) * Math.max(0, menuGuests) : 0;
+      const total = price + foodCost;
       navigate("/booking", {
         state: {
           venueId: venue._id,
@@ -336,10 +414,10 @@ const VenueDetails = () => {
           price,
           selectedRoomType: "",
           total,
-          selectedMenu: null,
-          menuPrice: null,
-          menuGuests: null,
-          totalFoodCost: 0,
+          selectedMenu: selectedMenu ? selectedMenu.menuName : null,
+          menuPrice: selectedMenu ? Number(selectedMenu.menuPrice) : null,
+          menuGuests: selectedMenu ? Math.max(0, menuGuests) : null,
+          totalFoodCost: foodCost,
           partyType: venuePartyOptions.length > 0 ? selectedPartyType : "",
           partyTypeRequired: venuePartyOptions.length > 0,
         },
@@ -476,6 +554,17 @@ const VenueDetails = () => {
               </p>
             </div>
 
+            {panoramaSrc ? (
+              <div className="bg-white p-6 rounded-2xl border border-gray-100">
+                <h3 className="text-2xl font-bold text-gray-900 mb-2">360° view</h3>
+                <p className="text-sm text-gray-500 mb-4">Click and drag to look around the space.</p>
+                <div
+                  id={`pannellum-host-${panoramaHostId}`}
+                  className="w-full h-[min(420px,55vh)] min-h-[280px] rounded-xl overflow-hidden border border-gray-200 bg-gray-900"
+                />
+              </div>
+            ) : null}
+
             {/* Amenities */}
             <div>
               <h3 className="text-2xl font-bold text-gray-900 mb-4">Amenities</h3>
@@ -495,9 +584,7 @@ const VenueDetails = () => {
               )}
             </div>
 
-            {/* Food packages — hidden for banquet (flat day-rate events) */}
-            {!isBanquetVenue && (
-              <div className="bg-white p-6 rounded-2xl border border-gray-100">
+            <div className="bg-white p-6 rounded-2xl border border-gray-100">
                 <h3 className="text-2xl font-bold text-gray-900 mb-4">🍽 Available Food Packages</h3>
                 {venueMenus.length > 0 ? (
                   <>
@@ -516,13 +603,16 @@ const VenueDetails = () => {
                         </label>
                       ))}
                     </div>
-                    <p className="text-sm text-gray-500 mt-2">Select a package and enter number of guests for food in the booking card.</p>
+                    <p className="text-sm text-gray-500 mt-2">
+                      {isBanquetVenue
+                        ? "Optional: select a package and set how many guests the food is for in the booking panel."
+                        : "Select a package and enter number of guests for food in the booking card."}
+                    </p>
                   </>
                 ) : (
                   <p className="text-gray-500">No food packages added for this venue.</p>
                 )}
-              </div>
-            )}
+            </div>
 
             {venuePartyOptions.length > 0 && (
               <div className="bg-white p-6 rounded-2xl border border-gray-100">
@@ -858,7 +948,7 @@ const VenueDetails = () => {
                 </div>
               )}
 
-              {!isBanquetVenue && venueMenus.length > 0 && (
+              {venueMenus.length > 0 && (
                 <>
                   <div>
                     <label className="block text-sm font-semibold text-gray-700 mb-3">Number of guests (for food)</label>
@@ -959,7 +1049,7 @@ const VenueDetails = () => {
                     </span>
                     <span>NPR {venueTotal.toLocaleString()}</span>
                   </div>
-                  {!isBanquetVenue && selectedMenu && (
+                  {selectedMenu && (
                     <div className="flex justify-between text-gray-600">
                       <span>Food ({selectedMenu.menuName})</span>
                       <span>NPR {totalFoodCost.toLocaleString()}</span>

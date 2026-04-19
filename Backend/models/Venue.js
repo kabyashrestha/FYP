@@ -34,6 +34,8 @@ const venueSchema = new mongoose.Schema({
   pricePerDay: { type: Number, required: true },
   roomPricing: { type: roomPricingSchema, default: () => ({}) },
   images: [{ type: String }],
+  /** Equirectangular 360° image URL or data URL (vendor upload). */
+  panoramaImage: { type: String, default: "" },
   amenities: [{ type: String }],
   
   isActive: { type: Boolean, default: true },

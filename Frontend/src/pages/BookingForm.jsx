@@ -52,9 +52,9 @@ const BookingForm = () => {
   const isBanquetVenue = Boolean(bookingDetails?.isBanquetVenue);
   const banquetGuestCount = Math.max(1, Number(bookingDetails?.guestCount) || 1);
   const totalPrice = bookingDetails?.total != null ? Number(bookingDetails.total) : (formData.travelers * pricePerTraveler);
-  const selectedMenu = isBanquetVenue ? null : bookingDetails?.selectedMenu || null;
-  const menuPrice = isBanquetVenue ? null : bookingDetails?.menuPrice != null ? Number(bookingDetails.menuPrice) : null;
-  const totalFoodCost = isBanquetVenue ? 0 : bookingDetails?.totalFoodCost != null ? Number(bookingDetails.totalFoodCost) : 0;
+  const selectedMenu = bookingDetails?.selectedMenu || null;
+  const menuPrice = bookingDetails?.menuPrice != null ? Number(bookingDetails.menuPrice) : null;
+  const totalFoodCost = bookingDetails?.totalFoodCost != null ? Number(bookingDetails.totalFoodCost) : 0;
   const selectedRoomType = isBanquetVenue ? "" : bookingDetails?.selectedRoomType || "";
   const partyTypeRequired = Boolean(bookingDetails?.partyTypeRequired);
   const partyType = typeof bookingDetails?.partyType === "string" ? bookingDetails.partyType.trim() : "";
@@ -180,7 +180,7 @@ const BookingForm = () => {
       totalAmount: totalPrice,
       specialRequests: paymentMethod === "payNow" ? "Payment: Pay Now (screenshot provided)" : "Payment: Book Now",
     };
-    if (selectedMenu && !isBanquetVenue) {
+    if (selectedMenu) {
       payload.selectedMenu = selectedMenu;
       if (menuPrice != null) payload.menuPrice = menuPrice;
       payload.totalFoodCost = totalFoodCost;
@@ -360,7 +360,7 @@ const BookingForm = () => {
                 <p className="font-semibold">{partyType}</p>
               </div>
             )}
-            {!isBanquetVenue && selectedMenu && (
+            {selectedMenu && (
               <>
                 <div>
                   <p className="text-sm text-gray-500 mb-1">Selected Menu</p>
@@ -375,10 +375,18 @@ const BookingForm = () => {
           </div>
           <div className="mt-4 pt-4 border-t border-gray-200 space-y-2">
             {isBanquetVenue && (
-              <div className="flex justify-between text-gray-600">
-                <span>Venue (per day)</span>
-                <span>NPR {totalPrice.toLocaleString()}</span>
-              </div>
+              <>
+                <div className="flex justify-between text-gray-600">
+                  <span>Venue (per day)</span>
+                  <span>NPR {Number(pricePerTraveler || 0).toLocaleString()}</span>
+                </div>
+                {selectedMenu && (
+                  <div className="flex justify-between text-gray-600">
+                    <span>Food</span>
+                    <span>NPR {totalFoodCost.toLocaleString()}</span>
+                  </div>
+                )}
+              </>
             )}
             {!isBanquetVenue && selectedMenu && (
               <div className="flex justify-between text-gray-600">

@@ -151,6 +151,7 @@ const createMyVenue = async (req, res) => {
       pricePerDay,
       roomPricing: roomPricingRaw,
       images: imagesRaw,
+      panoramaImage,
       amenities,
       contactPhone,
       contactEmail,
@@ -176,6 +177,8 @@ const createMyVenue = async (req, res) => {
       return [];
     };
     const images = normalizeUrlArray(imagesRaw);
+    const panorama =
+      panoramaImage != null && typeof panoramaImage === "string" ? panoramaImage.trim() : "";
 
     const roomPricing = normalizeRoomPricing(roomPricingRaw);
     const lowestRoomPrice = getLowestRoomPrice(roomPricing);
@@ -217,6 +220,7 @@ const createMyVenue = async (req, res) => {
       pricePerDay: basePrice || lowestRoomPrice,
       roomPricing,
       images,
+      panoramaImage: panorama,
       amenities: Array.isArray(amenities) ? amenities : (typeof amenities === "string" ? amenities.split(",").map((s) => s.trim()).filter(Boolean) : []),
       contactPhone: contactPhone || "",
       contactEmail: contactEmail || "",
@@ -273,6 +277,7 @@ const updateMyVenue = async (req, res) => {
       "pricePerDay",
       "roomPricing",
       "images",
+      "panoramaImage",
       "amenities",
       "contactPhone",
       "contactEmail",
@@ -291,7 +296,9 @@ const updateMyVenue = async (req, res) => {
         if (key === "capacity" || key === "pricePerDay") updates[key] = Number(req.body[key]);
         else if (key === "roomPricing") updates[key] = normalizeRoomPricing(req.body[key]);
         else if (key === "images" || key === "amenities") updates[key] = normalizeUrlArray(req.body[key]);
-        else if (key === "mapLink") updates[key] = typeof req.body[key] === "string" ? req.body[key].trim() : "";
+        else if (key === "mapLink" || key === "panoramaImage") {
+          updates[key] = typeof req.body[key] === "string" ? req.body[key].trim() : "";
+        }
         else if (key === "menu") updates[key] = normalizeMenu(req.body[key]);
         else if (key === "partyTypes") updates[key] = normalizePartyTypes(req.body[key]);
         else updates[key] = typeof req.body[key] === "string" ? req.body[key].trim() : req.body[key];
