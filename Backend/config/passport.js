@@ -33,7 +33,7 @@ const setupPassport = () => {
           let user = await User.findOne({ googleId: profile.id });
 
           if (!user) {
-            // Link to existing user by email (e.g. they registered with email then approved as vendor)
+
             user = await User.findOne({ email });
             if (user) {
               user.googleId = profile.id;
@@ -41,7 +41,7 @@ const setupPassport = () => {
               if (!user.name) user.name = profile.displayName;
               await user.save();
             } else {
-              // New user: create with default role "user"
+             
               user = await User.create({
                 googleId: profile.id,
                 name: profile.displayName,
